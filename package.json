@@ -43,7 +43,7 @@
     "test": "node --experimental-strip-types --test model-discovery.test.ts dialect.test.ts workflow-policy.test.ts"
   },
   "dependencies": {
-    "@get-bb/plugin-sdk": "0.6.141"
+    "@get-bb/plugin-sdk": "0.6.219"
   },
   "devDependencies": {
     "typescript": "^7.0.2",
