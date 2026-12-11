@@ -20,6 +20,7 @@
     "assets",
     "skills",
     "docs",
+    "acp-transport.ts",
     "model-discovery.ts"
   ],
   "engines": {
@@ -42,7 +43,7 @@
   "scripts": {
     "build": "bb plugin build",
     "check": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test model-discovery.test.ts dialect.test.ts workflow-policy.test.ts"
+    "test": "node --experimental-strip-types --test model-discovery.test.ts dialect.test.ts workflow-policy.test.ts empty-message.test.ts"
   },
   "dependencies": {
     "@get-bb/plugin-sdk": "0.6.219"
