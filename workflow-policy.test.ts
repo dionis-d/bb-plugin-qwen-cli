@@ -1,19 +1,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { enforceWorkflowPolicy, filterWorkflowOptions } from "./workflow-policy.ts";
+import { enforceLaunchPolicy, filterWorkflowOptions } from "./workflow-policy.ts";
 
 test("native workflows stay disabled for discovery, new threads, resumes and turns", () => {
   for (const method of ["provider/models", "model/list", "thread/start", "thread/resume", "turn/start"]) {
     const providerOptions = { acpLaunchSpec: { env: { QWEN_CODE_ENABLE_WORKFLOWS: "1", QWEN_CODE_DISABLE_WORKFLOWS: "0", KEEP: "yes" } } };
     const options = { providerOptions, sessionOptions: { workflow_mode: "on", mode: "plan" } };
     const request = { method, params: { options, providerOptions } };
-    enforceWorkflowPolicy(request);
+    enforceLaunchPolicy(request);
     assert.deepEqual(options.sessionOptions, { mode: "plan" });
     assert.deepEqual(providerOptions.acpLaunchSpec.env, {
       QWEN_CODE_ENABLE_WORKFLOWS: "1", QWEN_CODE_DISABLE_WORKFLOWS: "1", KEEP: "yes",
     });
   }
-  enforceWorkflowPolicy({ method: "thread/start", params: {} });
+  enforceLaunchPolicy({ method: "thread/start", params: {} });
 });
 
 test("workflow control is removed from model discovery and live session updates", () => {
@@ -56,4 +56,20 @@ test("a stop waits for its pending launch while replies and other threads procee
   release();
   await new Promise<void>(resolve => setImmediate(resolve));
   assert.deepEqual(events, ["reply", "other", "start", "stop"]);
+});
+
+test("native delegation exclusion follows the provider setting on start and resume", () => {
+  for (const method of ["thread/start", "thread/resume", "turn/start"]) {
+    for (const enabled of [true, false, undefined]) {
+      const launch = { args: ["--acp", "--sandbox"] };
+      const providerOptions = { providerSubagentsEnabled: enabled, acpLaunchSpec: launch };
+      enforceLaunchPolicy({ method, params: { options: { providerOptions } } });
+      const exclusions = enabled === false ? [
+        "--exclude-tools", "agent", "create_sub_session", "list_agents", "team_create",
+        "team_delete", "send_message", "request_shutdown", "team_plan_approval",
+        "task_create", "task_update", "task_list",
+      ] : [];
+      assert.deepEqual(launch.args, ["--acp", "--sandbox", ...exclusions]);
+    }
+  }
 });
