@@ -17,6 +17,8 @@ SUFFIX = "SUFFIX_" + uuid.uuid4().hex[:12]
 
 
 def probe(cwd, state):
+    if not __debug__:
+        raise SystemExit("History verification requires assertions. Disable Python optimization.")
     provider = "qwen-history-probe-" + uuid.uuid4().hex[:10]
     cli = Path(os.environ["APPDATA"], "npm/node_modules/@qwen-code/qwen-code/cli-entry.js")
     proc = subprocess.Popen(["node", cli, "--acp", "--channel", "ACP", "--model", "qwen3.8-flash"], cwd=cwd,
@@ -33,7 +35,7 @@ def probe(cwd, state):
     seq = 0
     updates = []
 
-    def rpc(method, **params):
+    def rpc(method, *, expected_error=None, **params):
         nonlocal seq
         seq += 1
         def send(value):
@@ -55,8 +57,12 @@ def probe(cwd, state):
                     updates.append(msg["params"]["update"])
             elif msg.get("id") == seq:
                 if "error" in msg:
-                    print(method, msg["error"], flush=True)
-                    return None
+                    error = msg["error"]
+                    if expected_error is None or error["code"] != expected_error:
+                        raise RuntimeError(f"{method}: {error}")
+                    return error
+                if expected_error is not None:
+                    raise RuntimeError(f"{method} succeeded; expected RPC error {expected_error}")
                 return msg["result"]
 
     try:
@@ -88,8 +94,8 @@ def probe(cwd, state):
         assert before == after, "Expected no reduction on empty history"
         prompt("The first receipt is " + PREFIX + ". Reply OK. Use no tools.")
         prompt("The second receipt is " + SUFFIX + ". Reply OK. Use no tools.")
-        transcript = rpc("_qwen/status/session/transcript", sessionId=sid, limit=8)
-        print("transcript extension available", transcript is not None)
+        print("underscore transcript", rpc("_qwen/status/session/transcript", expected_error=-32601,
+                                          sessionId=sid, limit=8))
         projects = state / "projects"
         journal, = projects.glob(f"*/chats/{sid}.jsonl")
         records = [json.loads(line) for line in journal.read_text("utf8").splitlines()]
@@ -97,7 +103,8 @@ def probe(cwd, state):
         checkpoint = selected["parentUuid"]
         assert any(r["uuid"] == checkpoint for r in records)
         print("session capabilities", init.get("agentCapabilities", {}).get("sessionCapabilities"))
-        print("standard fork", rpc("session/fork", sessionId=sid, cwd=cwd, mcpServers=[], atRecordId=checkpoint))
+        print("standard fork", rpc("session/fork", expected_error=-32601,
+                                   sessionId=sid, cwd=cwd, mcpServers=[], atRecordId=checkpoint))
         branch_method = "qwen/control/session/branch"
         branched = rpc(branch_method, sessionId=sid, atRecordId=checkpoint)
         assert branched and branched["newSessionId"] != sid
@@ -111,9 +118,14 @@ def probe(cwd, state):
         source_history = replay(sid)
         assert PREFIX in source_history and SUFFIX in source_history, "Source suffix missing"
         print("branch prefix, excluded suffix, and original replay verified", flush=True)
-        assert rpc(branch_method, sessionId=sid, atRecordId=str(uuid.uuid4())) is None
+        absent = str(uuid.uuid4())
+        rejection = rpc(branch_method, expected_error=-32009, sessionId=sid, atRecordId=absent)
+        detail = rejection.get("data") or {}
+        if detail.get("errorKind") != "branch_point_invalid" or detail.get("recordId") != absent:
+            raise RuntimeError(f"Unexpected checkpoint rejection: {rejection}")
         for anchor in (checkpoint, str(uuid.uuid4())):
-            print("branch", anchor, rpc("_qwen/control/session/branch", sessionId=sid, atRecordId=anchor))
+            print("branch", anchor, rpc("_qwen/control/session/branch", expected_error=-32601,
+                                        sessionId=sid, atRecordId=anchor))
         def compression_ids():
             rows = map(json.loads, journal.read_text("utf8").splitlines())
             return {r["uuid"] for r in rows if r.get("subtype") == "chat_compression"}
