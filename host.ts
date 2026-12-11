@@ -10,7 +10,7 @@ import { QWEN_ACP_DIALECT_ID, registerQwenAcpDialect } from "./dialect.ts";
 import { mapPromptMode } from "./prompt-mode.ts";
 import { readQwenProviderUsage } from "./usage.ts";
 import { prepareModelOverlay } from "./model-discovery.ts";
-import { enforceWorkflowPolicy, filterWorkflowOptions } from "./workflow-policy.ts";
+import { enforceLaunchPolicy, filterWorkflowOptions } from "./workflow-policy.ts";
 
 registerQwenAcpDialect();
 
@@ -216,7 +216,7 @@ export const experimental_providerBridge = {
       }
 
       parsed = applyDialect(parsed);
-      enforceWorkflowPolicy(parsed);
+      enforceLaunchPolicy(parsed);
       rememberSettings(parsed);
       line = mapPromptMode(JSON.stringify(parsed), parsed);
     }
