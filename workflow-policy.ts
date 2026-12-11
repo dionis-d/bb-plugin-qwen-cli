@@ -1,14 +1,23 @@
 // BB owns workflow orchestration, including when resuming older Qwen threads.
 export const QWEN_WORKFLOW_ENV = { QWEN_CODE_DISABLE_WORKFLOWS: "1" };
 
-export function enforceWorkflowPolicy(request: any): void {
+const nativeDelegationTools = [
+  "agent", "create_sub_session", "list_agents", "team_create", "team_delete",
+  "send_message", "request_shutdown", "team_plan_approval", "task_create", "task_update", "task_list",
+];
+
+export function enforceLaunchPolicy(request: any): void {
   if (!["provider/models", "model/list", "thread/start", "thread/resume", "turn/start"].includes(request?.method)) return;
   const options = request.params?.options;
   if (options?.sessionOptions) delete options.sessionOptions.workflow_mode;
   const providerOptions = ["provider/models", "model/list"].includes(request.method)
     ? request.params?.providerOptions : options?.providerOptions;
   const launch = providerOptions?.acpLaunchSpec;
-  if (launch) launch.env = { ...launch.env, ...QWEN_WORKFLOW_ENV };
+  if (!launch) return;
+  launch.env = { ...launch.env, ...QWEN_WORKFLOW_ENV };
+  if (providerOptions.providerSubagentsEnabled === false) {
+    launch.args = [...(launch.args ?? []), "--exclude-tools", ...nativeDelegationTools];
+  }
 }
 
 export function filterWorkflowOptions(message: any): void {
