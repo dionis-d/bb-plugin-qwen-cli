@@ -36,3 +36,22 @@ test("dismiss, stop and empty submissions return no answers", () => {
   assert.deepEqual(nativeQuestion.toResponse(params, { action: "accept", content: {} }), cancelled);
   assert.equal(nativeQuestion.toElicitation({}), null);
 });
+
+test("a two-question card requires both answers before submit", () => {
+  const pair = { ...params, toolCall: { _meta: { qwenQuestions: questions.slice(0, 2) } } };
+  for (const content of [{}, { 0: "Blue" }, { 1: "receipt" }]) {
+    assert.deepEqual(nativeQuestion.toResponse(pair, { action: "accept", content }), { outcome: { outcome: "cancelled" } });
+  }
+  assert.deepEqual(nativeQuestion.toResponse(pair, { action: "accept", content: { 0: "Blue", 1: "receipt" } }),
+    { outcome: { outcome: "selected", optionId: "submit-id" }, answers: { 0: "Blue", 1: "receipt" } });
+});
+
+test("custom text overrides a single choice and extends a multi-selection", () => {
+  const result = nativeQuestion.toResponse(params, { action: "accept", content: {
+    "0": "Blue", "0__other": "Green", "1": "receipt", "2": ["Small", "Large"], "2__other": "Custom",
+  } });
+  assert.deepEqual(result, {
+    outcome: { outcome: "selected", optionId: "submit-id" },
+    answers: { 0: "Green", 1: "receipt", 2: "Small, Large, Custom" },
+  });
+});

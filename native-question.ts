@@ -30,7 +30,7 @@ export const nativeQuestion: NonNullable<AcpDialect["nativeQuestion"]> = {
         ? { type: "array", items: { anyOf: choices } }
         : { type: "string", ...(choices.length ? { oneOf: choices } : {}) }) };
     }
-    return { mode: "form", message: "Submit without an answer to cancel.", requestedSchema: { type: "object", properties } };
+    return { mode: "form", message: "Answer every question to submit. An incomplete or empty card cancels the request.", requestedSchema: { type: "object", properties } };
   },
   toResponse(raw, response) {
     const params = raw as Params;
@@ -52,11 +52,13 @@ export const nativeQuestion: NonNullable<AcpDialect["nativeQuestion"]> = {
           if (option) parts.push(option.label);
         }
       }
-      if (typeof typed === "string" && typed.trim()) parts.push(typed);
-      const answer = parts.join(", ");
-      if (answer.trim()) answers[index] = answer;
+      const custom = typeof typed === "string" && typed.trim() ? typed : undefined;
+      if (custom) parts.push(custom);
+      const answer = question.multiSelect ? parts.join(", ") : custom ?? parts[0];
+      if (!answer?.trim()) return cancelled;
+      answers[index] = answer;
     }
-    if (!Object.keys(answers).length) return cancelled;
+
     return { outcome: { outcome: "selected", optionId: submit.optionId }, answers };
   },
 };
