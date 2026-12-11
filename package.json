@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-qwen-cli",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "type": "module",
   "license": "MIT",
   "description": "Use the installed Qwen Code CLI as an ACP agent in BB.",
@@ -10,6 +10,8 @@
     "dialect.ts",
     "prompt-mode.ts",
     "workflow-policy.ts",
+    "usage.ts",
+    "request-order.ts",
     "dist/*.js",
     "dist/*.meta.json",
     "!dist/*.map",

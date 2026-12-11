@@ -98,7 +98,7 @@ export function nodeRunner(): string {
 }
 
 export async function prepareModelOverlay(request: Settings): Promise<Settings> {
-  if (!["provider/models", "model/list", "thread/start", "thread/resume"].includes(request.method)) return request;
+  if (!["provider/models", "model/list", "thread/start", "thread/resume", "turn/start"].includes(request.method)) return request;
   const listing = ["provider/models", "model/list"].includes(request.method);
   const po = listing ? request.params?.providerOptions : request.params?.options?.providerOptions;
   const launch = po?.acpLaunchSpec;

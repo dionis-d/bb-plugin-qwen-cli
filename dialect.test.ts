@@ -8,6 +8,7 @@ test("registered classifier supplies SDK item shapes for every classified tool",
     for (const sessionUpdate of ["tool_call", "tool_call_update"] as const) {
       const classified = dialect.classifyToolCall!({ sessionUpdate, toolCallId: "call", name, rawInput: {} });
       assert.ok(classified, name);
+      assert.ok(classified.presentation, name);
       // The SDK translator dereferences item.type without a fallback.
       assert.equal(typeof classified.item.type, "string", name);
       assert.ok(classified.presentation.label.pending, name);
@@ -23,6 +24,7 @@ test("registered classifier retains rich rendering and presentation", () => {
     sessionUpdate: "tool_call", toolCallId: "rich-call", name, rawInput,
   })!;
   const read = classify("read_file", { file_path: "src/main.ts" });
+  assert.ok(read.presentation);
   assert.deepEqual(read.item, { type: "fileRead", path: "src/main.ts" });
   assert.equal(read.presentation.title, "Read src/main.ts");
   assert.equal(read.presentation.icon.glyph, "FileText");
@@ -31,10 +33,12 @@ test("registered classifier retains rich rendering and presentation", () => {
   assert.deepEqual(classify("web_search", { query: "SDK" }).item, { type: "webSearch", queries: ["SDK"] });
   assert.deepEqual(classify("web_fetch", { url: "https://example.com" }).item, { type: "webFetch", url: "https://example.com", pattern: null });
   const command = classify("run_command", { command: "npm test", description: "Run tests" });
+  assert.ok(command.presentation);
   assert.deepEqual(command.item, { type: "command", command: "npm test", cwd: "" });
   assert.equal(command.presentation.title, "Run tests");
   assert.equal(command.presentation.detail, "npm test");
   const delegation = classify("invoke_subagent", { Role: "Reviewer", Prompt: "Review code" });
+  assert.ok(delegation.presentation);
   assert.deepEqual(delegation.item, { type: "delegation", childRef: "rich-call", label: "Reviewer", summary: "Review code", background: true });
   assert.equal(delegation.presentation.icon.glyph, "Bot");
   const generic = dialect.classifyToolCall!({ sessionUpdate: "tool_call_update", toolCallId: "tool", name: "manage_task",
@@ -50,6 +54,7 @@ test("registered classifier retains rich rendering and presentation", () => {
       { path: "new.ts", kind: "add", newText: "new" },
       { path: "existing.ts", kind: "update", oldText: "old", newText: "updated" },
     ] });
+    assert.ok(diff.presentation);
     assert.equal(diff.presentation.icon.glyph, name === "edit" ? "FileEdit" : "FilePlus");
   }
 });

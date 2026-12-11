@@ -31,3 +31,16 @@ without investigating it. Use obvious dummy values in examples and tests.
   require branches to be up to date, and disallow force pushes and deletion.
 - Keep Actions tokens read-only by default. Do not give untrusted PR code secrets.
 - Review Dependabot updates and keep workflow Actions pinned to full commit SHAs.
+# Live Qwen workflow check
+
+From PowerShell inside a bb parent thread, run
+`./scripts/workflow-smoke.ps1` against the installed provider. The check
+uses `qwen3.8-flash(openai)` by default and stops before spawning if the
+selected model is unavailable. Use `-Model` for another catalog ID and
+`-Provider` for a separately installed development build.
+
+Two child threads return a plan, ask a plain-text question, and repeat a
+conversation receipt after the parent answers. The second case releases
+the runtime after planning. The script prints thread and provider session
+IDs, stops the workers, and keeps their timelines for inspection. Running
+the check consumes model usage and exercises the installed build.

@@ -28,3 +28,32 @@ test("workflow control is removed from model discovery and live session updates"
   assert.deepEqual(unrelated.payload.options, options);
   filterWorkflowOptions({ result: {} });
 });
+import { mapPromptMode } from "./prompt-mode.ts";
+
+test("built-in Plan invokes native mode and preserves remaining mentions", () => {
+  const command = { start: 0, end: 5, resource: { kind: "command", origin: "builtin", name: "plan" } };
+  const reference = { start: 12, end: 16, resource: { kind: "thread" } };
+  const params = { options: {}, input: [{ type: "text", text: "/plan Check @ref", mentions: [command, reference] }] };
+  const request = JSON.stringify({ method: "turn/start", params });
+  const result = JSON.parse(mapPromptMode(request)).params;
+  assert.equal(result.options.sessionOptions.mode, "plan");
+  assert.deepEqual(result.input[0], { type: "text", text: "Check @ref", mentions: [{ ...reference, start: 6, end: 10 }] });
+  params.input[0].mentions = [];
+  assert.equal(JSON.parse(mapPromptMode(JSON.stringify({ method: "turn/start", params }))).params.input[0].text, "/plan Check @ref");
+});
+import { orderedDispatcher } from "./request-order.ts";
+
+test("a stop waits for its pending launch while replies and other threads proceed", async () => {
+  const dispatch = orderedDispatcher();
+  const events: string[] = [];
+  let release!: () => void;
+  const ready = new Promise<void>(resolve => { release = resolve; });
+  dispatch("worker", async () => { await ready; events.push("start"); });
+  dispatch("worker", () => { events.push("stop"); });
+  dispatch(undefined, () => { events.push("reply"); });
+  dispatch("other", () => { events.push("other"); });
+  assert.deepEqual(events, ["reply", "other"]);
+  release();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(events, ["reply", "other", "start", "stop"]);
+});

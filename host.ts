@@ -10,9 +10,11 @@ import { QWEN_ACP_DIALECT_ID, registerQwenAcpDialect } from "./dialect.ts";
 import { mapPromptMode } from "./prompt-mode.ts";
 import { readQwenProviderUsage } from "./usage.ts";
 import { prepareModelOverlay } from "./model-discovery.ts";
+import { orderedDispatcher } from "./request-order.ts";
 import { enforceWorkflowPolicy, filterWorkflowOptions } from "./workflow-policy.ts";
 
 registerQwenAcpDialect();
+const dispatch = orderedDispatcher();
 
 // ---- Per-thread state ----
 
@@ -221,10 +223,14 @@ export const experimental_providerBridge = {
       line = mapPromptMode(JSON.stringify(parsed), parsed);
     }
 
-    if (parsed && ["provider/models", "model/list", "thread/start", "thread/resume"].includes(parsed.method)) {
-      void prepareModelOverlay(JSON.parse(line)).then((request) =>
-        experimental_acpProviderBridge.handleLine(JSON.stringify(request)),
-      );
-    } else experimental_acpProviderBridge.handleLine(line);
+    const prepare = parsed && ["provider/models", "model/list", "thread/start", "thread/resume", "turn/start"].includes(parsed.method);
+    dispatch(parsed?.params?.threadId, () => {
+      if (prepare) {
+        return prepareModelOverlay(JSON.parse(line)).then(request => {
+          experimental_acpProviderBridge.handleLine(JSON.stringify(request));
+        });
+      }
+      experimental_acpProviderBridge.handleLine(line);
+    });
   },
 };
