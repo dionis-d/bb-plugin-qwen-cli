@@ -11,6 +11,7 @@
     "prompt-mode.ts",
     "workflow-policy.ts",
     "usage.ts",
+    "request-order.ts",
     "dist/*.js",
     "dist/*.meta.json",
     "!dist/*.map",

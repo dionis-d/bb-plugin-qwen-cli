@@ -41,3 +41,19 @@ test("built-in Plan invokes native mode and preserves remaining mentions", () =>
   params.input[0].mentions = [];
   assert.equal(JSON.parse(mapPromptMode(JSON.stringify({ method: "turn/start", params }))).params.input[0].text, "/plan Check @ref");
 });
+import { orderedDispatcher } from "./request-order.ts";
+
+test("a stop waits for its pending launch while replies and other threads proceed", async () => {
+  const dispatch = orderedDispatcher();
+  const events: string[] = [];
+  let release!: () => void;
+  const ready = new Promise<void>(resolve => { release = resolve; });
+  dispatch("worker", async () => { await ready; events.push("start"); });
+  dispatch("worker", () => { events.push("stop"); });
+  dispatch(undefined, () => { events.push("reply"); });
+  dispatch("other", () => { events.push("other"); });
+  assert.deepEqual(events, ["reply", "other"]);
+  release();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(events, ["reply", "other", "start", "stop"]);
+});

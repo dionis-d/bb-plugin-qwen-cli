@@ -24,7 +24,13 @@ function Wait-Output([string]$Id, [string]$Expected) {
         $message = $events | Where-Object {
             $_.type -eq 'item/completed' -and $_.data.item.type -eq 'agentMessage'
         } | Select-Object -Last 1
-        if ($message -and $message.data.item.text.Contains($Expected)) { return }
+        if ($message -and $message.data.item.text.Contains($Expected)) {
+            $finished = $events | Where-Object {
+                $_.type -eq 'turn/completed' -and $_.scope.turnId -eq $message.scope.turnId -and
+                $_.data.status -eq 'completed' -and $_.seq -gt $message.seq
+            }
+            if ($finished) { return }
+        }
         Start-Sleep -Seconds 2
     } while ((Get-Date) -lt $until)
     throw "Child $Id timed out waiting for $Expected (last status $($state.status))"
