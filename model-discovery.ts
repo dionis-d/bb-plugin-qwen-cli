@@ -284,3 +284,20 @@ ${finishQwenProxy}
   return { ...request, params: { ...request.params, ...(listing ? { providerOptions }
     : { options: { ...request.params.options, providerOptions } }) } };
 }
+
+// Without the proxy, the SDK dispatches Qwen questions as ordinary permissions.
+// Keep the original CLI launch usable and let Qwen ask in conversation instead.
+export async function prepareQuestionLaunch(request: Settings): Promise<Settings> {
+  const prepared = await prepareQwenLaunch(request);
+  if (prepared !== request) return prepared;
+  const listing = ["provider/models", "model/list"].includes(request.method);
+  const po = listing ? request.params?.providerOptions : request.params?.options?.providerOptions;
+  const launch = po?.acpLaunchSpec;
+  if (!launch || listing) return request;
+  const args: string[] = [...launch.args];
+  const flag = args.indexOf("--exclude-tools");
+  if (flag < 0) args.push("--exclude-tools", "ask_user_question");
+  else args.splice(flag + 1, 0, "ask_user_question");
+  const providerOptions = { ...po, acpLaunchSpec: { ...launch, args } };
+  return { ...request, params: { ...request.params, options: { ...request.params.options, providerOptions } } };
+}

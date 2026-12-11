@@ -4,7 +4,7 @@ import { mkdtemp, writeFile, mkdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
-import { chatIds, discover, prepareModelOverlay, prepareQwenLaunch, nodeRunner } from "./model-discovery.ts";
+import { chatIds, discover, prepareModelOverlay, prepareQwenLaunch, prepareQuestionLaunch, nodeRunner } from "./model-discovery.ts";
 
 const base = "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1";
 test("catalog validation, filtering, exact IDs and deduplication", () => {
@@ -260,4 +260,36 @@ test("Electron without standalone Node keeps the configured model and session la
     ]) assert.equal(await prepareQwenLaunch(request), request);
   `], { encoding: "utf8", timeout: 10000 });
   assert.equal(probe.status, 0, probe.stderr);
+});
+
+test("question-aware sessions fall back without exposing questions to permission auto-approval", async t => {
+  const root = await mkdtemp(join(tmpdir(), "qwen-question-fallback-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const system = join(root, "system.json");
+  await writeFile(system, "{}");
+  const tempKey = process.platform === "win32" ? "TEMP" : "TMPDIR";
+  const original = process.env[tempKey];
+  const launch = { command: "qwen", args: ["--acp", "--exclude-tools", "agent"], env: {
+    QWEN_HOME: root, QWEN_CODE_SYSTEM_SETTINGS_PATH: system,
+  } };
+  try {
+    process.env[tempKey] = system;
+    for (const method of ["thread/start", "thread/resume", "turn/start"]) {
+      const req = { method, params: { options: { providerOptions: { autoApprove: true, acpLaunchSpec: launch } } } };
+      const fallback = await prepareQuestionLaunch(req);
+      assert.deepEqual(fallback.params.options.providerOptions, {
+        autoApprove: true, acpLaunchSpec: { ...launch, args: ["--acp", "--exclude-tools", "ask_user_question", "agent"] },
+      });
+      assert.deepEqual(launch.args, ["--acp", "--exclude-tools", "agent"]);
+    }
+    process.env[tempKey] = root;
+    const retry = await prepareQuestionLaunch({ method: "turn/start", params: { options: {
+      providerOptions: { acpLaunchSpec: launch },
+    } } });
+    assert.notEqual(retry.params.options.providerOptions.acpLaunchSpec.command, "qwen");
+    assert.ok(!retry.params.options.providerOptions.acpLaunchSpec.args.includes("ask_user_question"));
+  } finally {
+    if (original === undefined) delete process.env[tempKey];
+    else process.env[tempKey] = original;
+  }
 });

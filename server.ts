@@ -90,7 +90,7 @@ export default async function qwenPlugin(bb: BbPluginApi) {
       maintenance: { health: true, usage: true, installation: true },
       capabilities: {
         supportsServiceTier: false,
-        supportsNativeUserQuestion: false,
+        supportsNativeUserQuestion: true,
         fork: "none",
         supportsManualCompaction: false,
         supportsThreadArchive: false,

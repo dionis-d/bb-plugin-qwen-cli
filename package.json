@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-qwen-cli",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "type": "module",
   "license": "MIT",
   "description": "Use the installed Qwen Code CLI as an ACP agent in BB.",
@@ -8,6 +8,7 @@
     "server.ts",
     "host.ts",
     "dialect.ts",
+    "native-question.ts",
     "prompt-mode.ts",
     "workflow-policy.ts",
     "usage.ts",
@@ -43,7 +44,7 @@
   "scripts": {
     "build": "bb plugin build",
     "check": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test model-discovery.test.ts dialect.test.ts workflow-policy.test.ts empty-message.test.ts"
+    "test": "node --experimental-strip-types --test model-discovery.test.ts dialect.test.ts workflow-policy.test.ts empty-message.test.ts native-question.test.ts"
   },
   "dependencies": {
     "@get-bb/plugin-sdk": "0.6.219"
