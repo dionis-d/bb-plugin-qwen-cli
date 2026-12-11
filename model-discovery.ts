@@ -85,7 +85,7 @@ process.once("exit", () => { for (const dir of directories) rmSync(dir, { recurs
 // with an Electron process.execPath would boot the GUI on desktop bb and exit 0 instantly.
 // Prefer a plain node binary from PATH when this host worker runs inside Electron.
 let runnerCache: string | undefined;
-export function nodeRunner(): string {
+export function nodeRunner(): string | undefined {
   if (runnerCache !== undefined) return runnerCache;
   if (!(process.versions as any)?.electron) return (runnerCache = process.execPath);
   try {
@@ -95,15 +95,15 @@ export function nodeRunner(): string {
     const first = String(probe.stdout ?? "").split(/\r?\n/).map((s) => s.trim()).find((s) => s.length > 0);
     if (probe.status === 0 && first) return (runnerCache = first);
   } catch { /* fall back below */ }
-  return (runnerCache = process.execPath);
+  return undefined;
 }
 
-export async function prepareModelOverlay(request: Settings): Promise<Settings> {
+export async function prepareModelOverlay(request: Settings, runner = nodeRunner()): Promise<Settings> {
   if (!["provider/models", "model/list", "thread/start", "thread/resume", "turn/start"].includes(request.method)) return request;
   const listing = ["provider/models", "model/list"].includes(request.method);
   const po = listing ? request.params?.providerOptions : request.params?.options?.providerOptions;
   const launch = po?.acpLaunchSpec;
-  if (!launch) return request;
+  if (!launch || !runner) return request;
   let dir: string | undefined;
   try {
     const env = { ...process.env, ...launch.env };
@@ -229,7 +229,7 @@ ${finishQwenProxy}
     // env alone and drop per-request launch env; publish the overlay there so every spawn
     // from this worker sees the merged settings. Last prepared overlay wins per worker.
     for (const [key, value] of Object.entries(childEnv)) { process.env[key] = value; publishedEnv.add(key); }
-    const providerOptions = { ...po, acpLaunchSpec: { ...launch, command: nodeRunner(), args: [proxy], env: childEnv } };
+    const providerOptions = { ...po, acpLaunchSpec: { ...launch, command: runner, args: [proxy], env: childEnv } };
     return { ...request, params: { ...request.params, ...(listing ? { providerOptions }
       : { options: { ...request.params.options, providerOptions } }) } };
   } catch (err) {
@@ -243,7 +243,9 @@ ${finishQwenProxy}
 const directLaunchers = new Map<string, Promise<string>>();
 
 export async function prepareQwenLaunch(request: Settings): Promise<Settings> {
-  const prepared = await prepareModelOverlay(request);
+  const runner = nodeRunner();
+  if (!runner) return request;
+  const prepared = await prepareModelOverlay(request, runner);
   if (prepared !== request) return prepared;
   const listing = ["provider/models", "model/list"].includes(request.method);
   const po = listing ? request.params?.providerOptions : request.params?.options?.providerOptions;
@@ -271,7 +273,14 @@ ${finishQwenProxy}
     directLaunchers.set(key, launcher);
     void launcher.catch(() => directLaunchers.delete(key));
   }
-  const providerOptions = { ...po, acpLaunchSpec: { ...launch, command: nodeRunner(), args: [await launcher] } };
+  let proxy: string;
+  try {
+    proxy = await launcher;
+  } catch (error) {
+    console.error("[qwen] direct proxy unavailable, using configured command:", (error as Error).message);
+    return request;
+  }
+  const providerOptions = { ...po, acpLaunchSpec: { ...launch, command: runner, args: [proxy] } };
   return { ...request, params: { ...request.params, ...(listing ? { providerOptions }
     : { options: { ...request.params.options, providerOptions } }) } };
 }

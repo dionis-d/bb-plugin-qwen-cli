@@ -49,8 +49,12 @@ test("preserves real text, whitespace, other update kinds and RPC requests", () 
   }
 });
 
-for (const overlay of [false, true]) {
-  test(`drains final ACP line with open stdin (${overlay ? "overlay" : "direct"} launcher)`, { timeout: 15000 }, async t => {
+for (const { overlay, backpressure } of [
+  { overlay: false, backpressure: false },
+  { overlay: true, backpressure: false },
+  { overlay: false, backpressure: true },
+]) {
+  test(`drains final ACP line with open stdin (${overlay ? "overlay" : "direct"} launcher, backpressure=${backpressure})`, { timeout: 15000 }, async t => {
     const dir = await mkdtemp(join(tmpdir(), "qwen-drain-test-"));
     t.after(() => rm(dir, { recursive: true, force: true }));
     const baseUrl = "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1";
@@ -66,11 +70,16 @@ for (const overlay of [false, true]) {
     await writeFile(join(dir, "buffer-output.cjs"), `
       const { PassThrough } = require("node:stream");
       const destination = process.stdout;
-      const buffered = new PassThrough({ highWaterMark: 8 * 1024 * 1024 });
+      const buffered = new PassThrough({ highWaterMark: ${backpressure ? 1024 : 8 * 1024 * 1024} });
+      buffered.once("drain", () => process.stderr.write("drained\\n"));
       Object.defineProperty(process, "stdout", { value: buffered });
       buffered.once("readable", () => setTimeout(() => buffered.pipe(destination), 300));
     `);
-    await writeFile(join(dir, "emit.cjs"), 'process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "x".repeat(4 * 1024 * 1024) }) + "\\n"); process.exitCode = 7;');
+    await writeFile(join(dir, "emit.cjs"), `
+      const line = JSON.stringify({ jsonrpc: "2.0", id: 1, result: "x".repeat(4 * 1024 * 1024) }) + "\\n";
+      process.stdout.write(line.repeat(${backpressure ? 2 : 1}));
+      process.exitCode = 7;
+    `);
     const request = { method: "provider/models", params: { cwd: dir, providerOptions: {
       acpLaunchSpec: { command: process.execPath, args: ["emit.cjs"], env },
     } } };
@@ -79,14 +88,18 @@ for (const overlay of [false, true]) {
     assert.equal(spec.env.QWEN_CODE_SYSTEM_SETTINGS_PATH !== env.QWEN_CODE_SYSTEM_SETTINGS_PATH, overlay);
     const proxy = spawn(spec.command, ["--require", "./buffer-output.cjs", ...spec.args], { cwd: dir, env: { ...process.env, ...spec.env } });
     t.after(() => { proxy.kill(); });
+    let diagnostics = "";
+    proxy.stderr.on("data", chunk => { diagnostics += chunk; });
     const closed = once(proxy, "close");
     await once(proxy.stdout, "readable");
     await delay(300);
     const chunks: Buffer[] = [];
     for await (const chunk of proxy.stdout) chunks.push(chunk);
     assert.deepEqual(await closed, [7, null]);
+    if (backpressure) assert.match(diagnostics, /drained/);
     const received = Buffer.concat(chunks);
-    assert.equal(received.length, Buffer.byteLength(line));
-    assert.equal(received.toString(), line);
+    const expected = line.repeat(backpressure ? 2 : 1);
+    assert.equal(received.length, Buffer.byteLength(expected));
+    assert.equal(received.toString(), expected);
   });
 }
