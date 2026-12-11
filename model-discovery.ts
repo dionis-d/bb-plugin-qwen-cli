@@ -1,3 +1,4 @@
+import { forwardQwenOutput } from "./acp-transport.ts";
 import { readFile, mkdtemp, writeFile, rm } from "node:fs/promises";
 import { rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -205,13 +206,14 @@ import {createInterface} from 'node:readline';
 const _env={...process.env};
 if(!_env.QWEN_CODE_SYSTEM_SETTINGS_PATH) _env.QWEN_CODE_SYSTEM_SETTINGS_PATH=${JSON.stringify(path)};
 if(!_env.QWEN_CODE_SYSTEM_DEFAULTS_PATH) _env.QWEN_CODE_SYSTEM_DEFAULTS_PATH=${JSON.stringify(defaultsPath)};
-const child=spawn(${JSON.stringify(launch.command)},${JSON.stringify(launch.args)}, {stdio:['pipe','inherit','inherit'],shell:process.platform==='win32' && !${JSON.stringify(launch.command)}.toLowerCase().endsWith('.exe'),windowsHide:true,env:_env});
+const child=spawn(${JSON.stringify(launch.command)},${JSON.stringify(launch.args)}, {stdio:['pipe','pipe','inherit'],shell:process.platform==='win32' && !${JSON.stringify(launch.command)}.toLowerCase().endsWith('.exe'),windowsHide:true,env:_env});
+${forwardQwenOutput}
 createInterface({input:process.stdin}).on('line',line=>{
  try {const m=JSON.parse(line);if(m.method==='session/set_model') {m.params={...m.params,_meta:{...m.params?._meta,'qwen.session.modelPersistDefault':false}};line=JSON.stringify(m);}} catch {}
  child.stdin.write(line+'\\n');
 }).on('close',()=>child.stdin.end());
 // The bridge reuses this launcher for catalog probes; host exit owns cleanup.
-child.on('exit',code=>process.exit(code??1));
+child.on('close',code=>process.exit(code??1));
 child.on('error',()=>process.exit(1));
 process.on('SIGTERM',()=>child.kill());
 `, { mode: 0o600 });
@@ -237,4 +239,43 @@ process.on('SIGTERM',()=>child.kill());
     if (dir) await rm(dir, { recursive: true, force: true }).catch(() => {});
     return request;
   }
+}
+
+// Ordinary installations without a model overlay still need the Qwen output filter.
+const directLaunchers = new Map<string, Promise<string>>();
+
+export async function prepareQwenLaunch(request: Settings): Promise<Settings> {
+  const prepared = await prepareModelOverlay(request);
+  if (prepared !== request) return prepared;
+  const listing = ["provider/models", "model/list"].includes(request.method);
+  const po = listing ? request.params?.providerOptions : request.params?.options?.providerOptions;
+  const launch = po?.acpLaunchSpec;
+  if (!launch) return request;
+  const key = JSON.stringify([launch.command, launch.args]);
+  let launcher = directLaunchers.get(key);
+  if (!launcher) {
+    launcher = (async () => {
+      const dir = await mkdtemp(join(tmpdir(), "bb-qwen-acp-"));
+      directories.add(dir);
+      const proxy = join(dir, "acp.mjs");
+      await writeFile(proxy, `import {spawn} from 'node:child_process';
+import {createInterface} from 'node:readline';
+const child = spawn(${JSON.stringify(launch.command)}, ${JSON.stringify(launch.args)}, {
+  stdio:['pipe','pipe','inherit'], windowsHide:true,
+  shell:process.platform === 'win32' && !${JSON.stringify(launch.command)}.toLowerCase().endsWith('.exe')
+});
+${forwardQwenOutput}
+process.stdin.pipe(child.stdin);
+child.on('close',code=>process.exit(code??1));
+child.on('error',()=>process.exit(1));
+process.on('SIGTERM',()=>child.kill());
+`, { mode: 0o600 });
+      return proxy;
+    })();
+    directLaunchers.set(key, launcher);
+    void launcher.catch(() => directLaunchers.delete(key));
+  }
+  const providerOptions = { ...po, acpLaunchSpec: { ...launch, command: nodeRunner(), args: [await launcher] } };
+  return { ...request, params: { ...request.params, ...(listing ? { providerOptions }
+    : { options: { ...request.params.options, providerOptions } }) } };
 }

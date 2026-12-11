@@ -9,7 +9,7 @@ import { Transform } from "node:stream";
 import { QWEN_ACP_DIALECT_ID, registerQwenAcpDialect } from "./dialect.ts";
 import { mapPromptMode } from "./prompt-mode.ts";
 import { readQwenProviderUsage } from "./usage.ts";
-import { prepareModelOverlay } from "./model-discovery.ts";
+import { prepareQwenLaunch } from "./model-discovery.ts";
 import { orderedDispatcher } from "./request-order.ts";
 import { enforceWorkflowPolicy, filterWorkflowOptions } from "./workflow-policy.ts";
 
@@ -226,7 +226,7 @@ export const experimental_providerBridge = {
     const prepare = parsed && ["provider/models", "model/list", "thread/start", "thread/resume", "turn/start"].includes(parsed.method);
     dispatch(parsed?.params?.threadId, () => {
       if (prepare) {
-        return prepareModelOverlay(JSON.parse(line)).then(request => {
+        return prepareQwenLaunch(JSON.parse(line)).then(request => {
           experimental_acpProviderBridge.handleLine(JSON.stringify(request));
         });
       }
