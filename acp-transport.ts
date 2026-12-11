@@ -26,3 +26,16 @@ createInterface({input:child.stdout}).on('line', line => {
   }
 });
 `;
+
+// Stop reading requests once Qwen exits. Let Node flush any writes queued on stdout.
+export const finishQwenProxy = `
+child.once('error', error => {
+  console.error('[qwen] failed to launch ACP child:', error.message);
+  process.exitCode = 1;
+});
+child.once('close', code => {
+  process.exitCode ??= code ?? 1;
+  process.stdin.destroy();
+});
+process.on('SIGTERM', () => child.kill());
+`;

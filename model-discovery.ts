@@ -1,4 +1,4 @@
-import { forwardQwenOutput } from "./acp-transport.ts";
+import { forwardQwenOutput, finishQwenProxy } from "./acp-transport.ts";
 import { readFile, mkdtemp, writeFile, rm } from "node:fs/promises";
 import { rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -213,9 +213,7 @@ createInterface({input:process.stdin}).on('line',line=>{
  child.stdin.write(line+'\\n');
 }).on('close',()=>child.stdin.end());
 // The bridge reuses this launcher for catalog probes; host exit owns cleanup.
-child.on('close',code=>process.exit(code??1));
-child.on('error',()=>process.exit(1));
-process.on('SIGTERM',()=>child.kill());
+${finishQwenProxy}
 `, { mode: 0o600 });
         directories.add(dir);
         return { path, proxy };
@@ -266,9 +264,7 @@ const child = spawn(${JSON.stringify(launch.command)}, ${JSON.stringify(launch.a
 });
 ${forwardQwenOutput}
 process.stdin.pipe(child.stdin);
-child.on('close',code=>process.exit(code??1));
-child.on('error',()=>process.exit(1));
-process.on('SIGTERM',()=>child.kill());
+${finishQwenProxy}
 `, { mode: 0o600 });
       return proxy;
     })();
