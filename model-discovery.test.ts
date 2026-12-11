@@ -187,7 +187,7 @@ test("overlay paths are reused across turns and concurrent prepares; changed inp
     };
     const [first, concurrent] = await Promise.all([prepare(), prepare()]);
     assert.deepEqual(first, concurrent);
-    for (const method of ["provider/models", "model/list", "thread/start", "thread/resume"]) {
+    for (const method of ["provider/models", "model/list", "thread/start", "thread/resume", "turn/start"]) {
       assert.deepEqual(await prepare(method), first);
     }
     assert.equal(calls, 1);

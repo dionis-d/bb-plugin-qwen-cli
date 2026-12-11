@@ -10,6 +10,7 @@
     "dialect.ts",
     "prompt-mode.ts",
     "workflow-policy.ts",
+    "usage.ts",
     "dist/*.js",
     "dist/*.meta.json",
     "!dist/*.map",

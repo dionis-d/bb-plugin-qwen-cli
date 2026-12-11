@@ -221,7 +221,7 @@ export const experimental_providerBridge = {
       line = mapPromptMode(JSON.stringify(parsed), parsed);
     }
 
-    if (parsed && ["provider/models", "model/list", "thread/start", "thread/resume"].includes(parsed.method)) {
+    if (parsed && ["provider/models", "model/list", "thread/start", "thread/resume", "turn/start"].includes(parsed.method)) {
       void prepareModelOverlay(JSON.parse(line)).then((request) =>
         experimental_acpProviderBridge.handleLine(JSON.stringify(request)),
       );
