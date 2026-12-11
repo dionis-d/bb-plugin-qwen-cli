@@ -4,7 +4,7 @@ import { mkdtemp, writeFile, mkdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
-import { chatIds, discover, prepareModelOverlay, nodeRunner } from "./model-discovery.ts";
+import { chatIds, discover, prepareModelOverlay, prepareQwenLaunch, nodeRunner } from "./model-discovery.ts";
 
 const base = "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1";
 test("catalog validation, filtering, exact IDs and deduplication", () => {
@@ -222,4 +222,42 @@ test("overlay paths are reused across turns and concurrent prepares; changed inp
     Date.now = originalNow;
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("an unavailable temporary directory falls back to Qwen and retries on the next launch", async () => {
+  const root = await mkdtemp(join(tmpdir(), "qwen-launch-fallback-"));
+  const tempKey = process.platform === "win32" ? "TEMP" : "TMPDIR";
+  const original = process.env[tempKey];
+  const system = join(root, "system.json");
+  await writeFile(system, "{}");
+  const spec = { command: "qwen", args: ["--acp"], env: { QWEN_HOME: root, QWEN_CODE_SYSTEM_SETTINGS_PATH: system } };
+  const request = { id: 123, method: "thread/start", params: { cwd: root, options: { providerOptions: { acpLaunchSpec: spec } } } };
+  try {
+    process.env[tempKey] = system;
+    assert.equal(await prepareQwenLaunch(request), request);
+    process.env[tempKey] = root;
+    const retried = await prepareQwenLaunch(request);
+    assert.notEqual(retried.params.options.providerOptions.acpLaunchSpec.command, spec.command);
+    assert.equal(retried.id, request.id);
+  } finally {
+    if (original === undefined) delete process.env[tempKey];
+    else process.env[tempKey] = original;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Electron without standalone Node keeps the configured model and session launch commands", () => {
+  const probe = spawnSync(process.execPath, ["--experimental-strip-types", "--input-type=module", "-e", `
+    import assert from "node:assert/strict";
+    import { prepareQwenLaunch, nodeRunner } from "./model-discovery.ts";
+    Object.defineProperty(process.versions, "electron", { value: "fixture" });
+    process.env.PATH = "";
+    assert.equal(nodeRunner(), undefined);
+    const providerOptions = { acpLaunchSpec: { command: "standalone-qwen", args: ["--acp"], env: {} } };
+    for (const request of [
+      { id: 1, method: "provider/models", params: { providerOptions } },
+      { id: 2, method: "thread/start", params: { options: { providerOptions } } },
+    ]) assert.equal(await prepareQwenLaunch(request), request);
+  `], { encoding: "utf8", timeout: 10000 });
+  assert.equal(probe.status, 0, probe.stderr);
 });
