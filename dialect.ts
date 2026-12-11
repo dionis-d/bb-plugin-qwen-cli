@@ -1,3 +1,4 @@
+import { nativeQuestion } from "./native-question.ts";
 import {
   experimental_registerAcpDialect,
   type AcpDialect,
@@ -295,6 +296,7 @@ export function classifyToolCall(event: AcpToolUpdateEvent): AcpDialectToolClass
 // ---- Dialect registration ----
 
 export const qwenAcpDialect: AcpDialect = {
+  nativeQuestion,
   id: QWEN_ACP_DIALECT_ID,
   toolIdentity: ((e: AcpToolUpdateEvent) => toolIdentity(e) ?? undefined),
   classifyToolCall: ((e: AcpToolUpdateEvent) => classifyToolCall(e) ?? undefined),

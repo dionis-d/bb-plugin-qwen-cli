@@ -1,8 +1,13 @@
 // Keep this function self-contained. Its source also runs in the generated ACP launcher.
 export function transformQwenLine(line: string): string | null {
-  if (!line.includes("executionLifecycle")) return line;
+  if (!line.includes("executionLifecycle") && !line.includes("session/request_permission")) return line;
   try {
     const message = JSON.parse(line);
+    if (message?.jsonrpc === "2.0" && message.method === "session/request_permission" && message.id != null &&
+        message.params?.toolCall?._meta?.qwenInteractionKind === "user_question") {
+      message.method = "qwen/user_question";
+      return JSON.stringify(message);
+    }
     const update = message?.params?.update;
     // Qwen reports request lifecycle transitions even after session/prompt
     // settles. The ACP bridge interprets their empty text as new agent work.
