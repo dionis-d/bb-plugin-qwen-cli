@@ -18,7 +18,7 @@ createInterface({ input: process.stdin }).on('line', line => bridge.handleLine(l
 """
 AGENT = """
 import { createInterface } from 'node:readline';
-const [source, target] = process.argv.slice(2);
+const [source, target, original, point] = process.argv.slice(2);
 const steps = [
   ["session/resume", source, {}],
   ["qwen/control/session/branch", source, { newSessionId: target }],
@@ -32,6 +32,12 @@ createInterface({ input: process.stdin }).on("line", line => {
     protocolVersion: 1, agentInfo: { name: "qwen-code", version: "0.29.9" },
     agentCapabilities: { sessionCapabilities: { resume: {} } }
   } });
+  if (method === "session/new") return send({ result: { sessionId: original } });
+  if (method === "qwen/control/session/branch" && params.sessionId === original &&
+      params.atRecordId === point) return send({ result: { newSessionId: source } });
+  if (method === "session/resume" && params.sessionId === target && steps.length === 3) {
+    return send({ result: {} });
+  }
   const step = steps.shift();
   if (!step || method !== step[0] || params.sessionId !== step[1] || "atRecordId" in params) {
     return send({ error: { code: -32601, message: "Unexpected step " + method } });
@@ -42,11 +48,11 @@ createInterface({ input: process.stdin }).on("line", line => {
 
 
 def check():
-    source, target = str(uuid.uuid4()), str(uuid.uuid4())
+    source, target, original, point = [str(uuid.uuid4()) for _ in range(4)]
     with tempfile.TemporaryDirectory() as directory:
         agent = Path(directory, "agent.mjs")
         agent.write_text(AGENT, encoding="utf8")
-        launch = dict(command=shutil.which("node"), args=[str(agent), source, target],
+        launch = dict(command=shutil.which("node"), args=[str(agent), source, target, original, point],
                       displayName="Qwen test", env={"QWEN_HOME": directory})
         options = dict(permissionMode="accept-edits", permissionScope="workspace",
                        approvalReviewer="user", permissionEscalation="ask",
@@ -72,7 +78,19 @@ def check():
                 raise RuntimeError("Target was not restored")
             rpc(2, "thread/stop", dict(threadId="edited", providerThreadId=target,
                                        intent="release", activeTurnId=None))
-            print("Built launcher restored the staged tip, branched and restored the new ID.")
+            print("Fresh bridge restored the staged tip and forked it.")
+            basic = dict(cwd=directory, instructionMode="append", options=options)
+            stage = "edited:rewind:lease"
+            started = rpc(3, "thread/start", dict(threadId="edited", **basic))
+            staged = rpc(4, "thread/fork", dict(threadId=stage, sourceProviderThreadId=original,
+                                               sourceProviderCheckpointId=point, **basic))
+            edited = rpc(5, "thread/fork", params)
+            if [r["providerThreadId"] for r in (started, staged, edited)] != [original, source, target]:
+                raise RuntimeError("Warm handoff returned the wrong IDs")
+            rpc(6, "thread/discard", dict(threadId=stage, providerThreadId=source))
+            rpc(7, "thread/stop", dict(threadId="edited", providerThreadId=target,
+                                       intent="release", activeTurnId=None))
+            print("Warm bridge replaced the original thread from its own staged fork.")
 
 
 if __name__ == "__main__":

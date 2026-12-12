@@ -223,3 +223,22 @@ test("failure at any detached fork step cannot fall back to the source or a new 
     assert.ok(!agent.some(message => message.method === "session/new"));
   }
 });
+
+test("a warm edit can replace only the idle owner of that exact BB staging session", () => {
+  const { state } = fixture();
+  const staged = fork(checkpoint, threadId + ":rewind:lease");
+  assert.equal(state.before(staged), undefined);
+  state.handleClientRequest("bb/qwen/checkpoint", { kind: "ready", sessionId: branch });
+  state.after({ id: staged.id, result: { providerThreadId: branch } });
+  const replacement = (sourceProviderThreadId: string) => ({
+    id: 16, method: "thread/fork", params: { threadId, sourceProviderThreadId },
+  });
+  assert.match(state.before(replacement(source))!, /new target/);
+  assert.match(state.before(replacement(randomUUID()))!, /new target/);
+  state.before({ id: 14, method: "turn/start", params: { threadId } });
+  assert.match(state.before(replacement(branch))!, /new target/);
+  state.after({ id: 14, error: { message: "turn declined" } });
+  assert.equal(state.before(replacement(branch)), undefined);
+  const selected = state.handleClientRequest("bb/qwen/checkpoint", { kind: "fork", sessionId: branch });
+  assert.deepEqual(selected?.result, { atRecordId: null, detached: false });
+});

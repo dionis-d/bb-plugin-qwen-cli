@@ -1,4 +1,9 @@
-type Session = { id: string; busy: boolean; checkpoint?: string };
+type Session = {
+  id: string;
+  busy: boolean;
+  checkpoint?: string;
+  stagedFrom?: { threadId: string; sessionId: string };
+};
 type Fork = { checkpoint: string | null; taken: boolean; detached: boolean };
 type Rpc = Record<string, any>;
 
@@ -59,9 +64,15 @@ export function checkpointState() {
       if (session && forks.has(session.id)) return "Qwen fork in progress.";
       if (opening.has(threadId)) return "Qwen thread is already starting.";
       const fork = method === "thread/fork";
+      let stagedFrom: Session["stagedFrom"];
       if (fork) {
-        if (session) return "Qwen fork requires a new target thread.";
         const current = source(sid);
+        // A warm BB edit replaces the original thread with a fork of its
+        // own staged history. Never allow an unrelated fork to evict it.
+        if (session && (point !== undefined || session.busy ||
+            current?.stagedFrom?.threadId !== threadId || current?.stagedFrom?.sessionId !== session.id)) {
+          return "Qwen fork requires a new target thread or its own idle rewind stage.";
+        }
         // BB can launch the second, tip-only fork in a different bridge
         // process after preparing a rewind. Never downgrade a checkpoint.
         const detached = !current && point === undefined;
@@ -70,6 +81,12 @@ export function checkpointState() {
         }
         if (point !== undefined && (typeof point !== "string" || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(point))) {
           return "Invalid Qwen checkpoint UUID.";
+        }
+        if (point !== undefined && typeof threadId === "string") {
+          const owner = [...sessions].find(([, value]) => value === current)?.[0];
+          if (owner && threadId.startsWith(owner + ":rewind:")) {
+            stagedFrom = { threadId: owner, sessionId: sid };
+          }
         }
         forks.set(sid, { checkpoint: point ?? null, taken: false, detached });
         // The SDK handles session handoff but rejects native checkpoint fields.
@@ -82,7 +99,7 @@ export function checkpointState() {
         opening.delete(threadId);
         if (fork) forks.delete(sid);
         if (result && ready.delete(result.providerThreadId)) {
-          sessions.set(threadId, { id: result.providerThreadId, busy: false });
+          sessions.set(threadId, { id: result.providerThreadId, busy: false, stagedFrom });
         }
         if (!opening.size) ready.clear();
       });
