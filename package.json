@@ -22,7 +22,10 @@
     "skills",
     "docs",
     "acp-transport.ts",
-    "model-discovery.ts"
+    "model-discovery.ts",
+    "compaction.ts",
+    "scripts/prepare-compaction.mjs",
+    "SDK-LICENSE"
   ],
   "engines": {
     "bb": ">=0.48",
@@ -44,14 +47,17 @@
   "scripts": {
     "build": "bb plugin build",
     "check": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test model-discovery.test.ts dialect.test.ts workflow-policy.test.ts empty-message.test.ts native-question.test.ts"
+    "test": "node --experimental-strip-types --test model-discovery.test.ts dialect.test.ts workflow-policy.test.ts empty-message.test.ts native-question.test.ts compaction.test.ts",
+    "prepare": "node scripts/prepare-compaction.mjs",
+    "prebuild": "node scripts/prepare-compaction.mjs",
+    "precheck": "node scripts/prepare-compaction.mjs"
   },
   "dependencies": {
     "@get-bb/plugin-sdk": "0.6.219"
   },
   "devDependencies": {
-    "typescript": "^7.0.2",
-    "@types/node": "^26.6.11"
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
   },
   "repository": {
     "type": "git",

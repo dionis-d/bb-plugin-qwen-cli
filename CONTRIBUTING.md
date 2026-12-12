@@ -44,3 +44,7 @@ conversation receipt after the parent answers. The second case releases
 the runtime after planning. The script prints thread and provider session
 IDs, stops the workers, and keeps their timelines for inspection. Running
 the check consumes model usage and exercises the installed build.
+
+## Building the ACP bridge
+
+Run `npm ci` and `npm run build`. The prepare script generates a plugin-local copy of the pinned SDK bridge with the Qwen maintenance command and journal verifier. The build checks the SDK digest so a dependency upgrade requires review of the backport. Remove the backport once the released SDK supports command selection and verified completion.

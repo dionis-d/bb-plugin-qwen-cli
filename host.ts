@@ -1,4 +1,4 @@
-import { experimental_acpProviderBridge } from "@get-bb/plugin-sdk/provider-bridge/acp";
+import { experimental_acpProviderBridge, experimental_registerAcpDialect } from "./generated/bridge.js";
 import {
   threadStartParamsSchema,
   threadResumeParamsSchema,
@@ -6,14 +6,14 @@ import {
 } from "@get-bb/plugin-sdk/provider-bridge";
 import { StringDecoder } from "node:string_decoder";
 import { Transform } from "node:stream";
-import { QWEN_ACP_DIALECT_ID, registerQwenAcpDialect } from "./dialect.ts";
+import { QWEN_ACP_DIALECT_ID, qwenAcpDialect } from "./dialect.ts";
 import { mapPromptMode } from "./prompt-mode.ts";
 import { readQwenProviderUsage } from "./usage.ts";
 import { prepareQuestionLaunch } from "./model-discovery.ts";
 import { orderedDispatcher } from "./request-order.ts";
 import { enforceLaunchPolicy, filterWorkflowOptions } from "./workflow-policy.ts";
 
-registerQwenAcpDialect();
+experimental_registerAcpDialect(qwenAcpDialect);
 const dispatch = orderedDispatcher();
 
 // ---- Per-thread state ----
