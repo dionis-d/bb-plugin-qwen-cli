@@ -92,7 +92,7 @@ export default async function qwenPlugin(bb: BbPluginApi) {
         supportsServiceTier: false,
         supportsNativeUserQuestion: true,
         fork: "none",
-        supportsManualCompaction: false,
+        supportsManualCompaction: true,
         supportsThreadArchive: false,
         supportsThreadRename: false,
         permissionModes: ["accept-edits", "full"],
