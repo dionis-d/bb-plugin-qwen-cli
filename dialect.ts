@@ -1,3 +1,4 @@
+import { checkpoints } from "./checkpoints.ts";
 import { nativeQuestion } from "./native-question.ts";
 import {
   experimental_registerAcpDialect,
@@ -296,6 +297,8 @@ export function classifyToolCall(event: AcpToolUpdateEvent): AcpDialectToolClass
 // ---- Dialect registration ----
 
 export const qwenAcpDialect: AcpDialect = {
+  clientRequestMethods: ["bb/qwen/checkpoint"],
+  handleClientRequest: checkpoints.handleClientRequest,
   nativeQuestion,
   id: QWEN_ACP_DIALECT_ID,
   toolIdentity: ((e: AcpToolUpdateEvent) => toolIdentity(e) ?? undefined),

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { enforceLaunchPolicy, filterWorkflowOptions } from "./workflow-policy.ts";
 
 test("native workflows stay disabled for discovery, new threads, resumes and turns", () => {
-  for (const method of ["provider/models", "model/list", "thread/start", "thread/resume", "turn/start"]) {
+  for (const method of ["provider/models", "model/list", "thread/start", "thread/resume", "thread/fork", "turn/start"]) {
     const providerOptions = { acpLaunchSpec: { env: { QWEN_CODE_ENABLE_WORKFLOWS: "1", QWEN_CODE_DISABLE_WORKFLOWS: "0", KEEP: "yes" } } };
     const options = { providerOptions, sessionOptions: { workflow_mode: "on", mode: "plan" } };
     const request = { method, params: { options, providerOptions } };
@@ -59,7 +59,7 @@ test("a stop waits for its pending launch while replies and other threads procee
 });
 
 test("native delegation exclusion follows the provider setting on start and resume", () => {
-  for (const method of ["thread/start", "thread/resume", "turn/start"]) {
+  for (const method of ["thread/start", "thread/resume", "thread/fork", "turn/start"]) {
     for (const enabled of [true, false, undefined]) {
       const launch = { args: ["--acp", "--sandbox"] };
       const providerOptions = { providerSubagentsEnabled: enabled, acpLaunchSpec: launch };

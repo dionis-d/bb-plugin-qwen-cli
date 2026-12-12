@@ -99,7 +99,7 @@ export function nodeRunner(): string | undefined {
 }
 
 export async function prepareModelOverlay(request: Settings, runner = nodeRunner()): Promise<Settings> {
-  if (!["provider/models", "model/list", "thread/start", "thread/resume", "turn/start"].includes(request.method)) return request;
+  if (!["provider/models", "model/list", "thread/start", "thread/resume", "thread/fork", "turn/start"].includes(request.method)) return request;
   const listing = ["provider/models", "model/list"].includes(request.method);
   const po = listing ? request.params?.providerOptions : request.params?.options?.providerOptions;
   const launch = po?.acpLaunchSpec;
@@ -208,10 +208,6 @@ if(!_env.QWEN_CODE_SYSTEM_SETTINGS_PATH) _env.QWEN_CODE_SYSTEM_SETTINGS_PATH=${J
 if(!_env.QWEN_CODE_SYSTEM_DEFAULTS_PATH) _env.QWEN_CODE_SYSTEM_DEFAULTS_PATH=${JSON.stringify(defaultsPath)};
 const child=spawn(${JSON.stringify(launch.command)},${JSON.stringify(launch.args)}, {stdio:['pipe','pipe','inherit'],shell:process.platform==='win32' && !${JSON.stringify(launch.command)}.toLowerCase().endsWith('.exe'),windowsHide:true,env:_env});
 ${forwardQwenOutput}
-createInterface({input:process.stdin}).on('line',line=>{
- try {const m=JSON.parse(line);if(m.method==='session/set_model') {m.params={...m.params,_meta:{...m.params?._meta,'qwen.session.modelPersistDefault':false}};line=JSON.stringify(m);}} catch {}
- child.stdin.write(line+'\\n');
-}).on('close',()=>child.stdin.end());
 // The bridge reuses this launcher for catalog probes; host exit owns cleanup.
 ${finishQwenProxy}
 `, { mode: 0o600 });
@@ -265,7 +261,6 @@ const child = spawn(${JSON.stringify(launch.command)}, ${JSON.stringify(launch.a
   shell:process.platform === 'win32' && !${JSON.stringify(launch.command)}.toLowerCase().endsWith('.exe')
 });
 ${forwardQwenOutput}
-process.stdin.pipe(child.stdin);
 ${finishQwenProxy}
 `, { mode: 0o600 });
       return proxy;

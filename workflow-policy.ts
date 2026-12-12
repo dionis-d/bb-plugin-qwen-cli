@@ -7,7 +7,7 @@ const nativeDelegationTools = [
 ];
 
 export function enforceLaunchPolicy(request: any): void {
-  if (!["provider/models", "model/list", "thread/start", "thread/resume", "turn/start"].includes(request?.method)) return;
+  if (!["provider/models", "model/list", "thread/start", "thread/resume", "thread/fork", "turn/start"].includes(request?.method)) return;
   const options = request.params?.options;
   if (options?.sessionOptions) delete options.sessionOptions.workflow_mode;
   const providerOptions = ["provider/models", "model/list"].includes(request.method)

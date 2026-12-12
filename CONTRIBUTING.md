@@ -48,3 +48,9 @@ the check consumes model usage and exercises the installed build.
 ## Building the ACP bridge
 
 Run `npm ci` and `npm run build`. The prepare script generates a plugin-local copy of the pinned SDK bridge with the Qwen maintenance command and journal verifier. Managed Git installations skip npm lifecycle scripts, so commit the generated bridge and its generator together. CI regenerates the bridge and checks the committed copy. The build checks the SDK digest so a dependency upgrade requires review of the backport. Remove the backport once the released SDK supports command selection and verified completion.
+
+## Checkpoint editing
+
+Run `npm run build`, then `python scripts/checkpoint-smoke.py` on Windows with npm Qwen Code 0.29.9 and Flash access. The script uses the built provider bridge directly. It creates a temporary workspace and Qwen home, copies the local settings into that home, and sends three short synthetic prompts. It does not install a plugin or change BB provider settings.
+
+The smoke test checks BB turn boundaries against Qwen journal records, releases and resumes the source, rejects an unknown checkpoint, stages the fork, discards the staging connection and resumes the branch to send the replacement. It compares the two histories. Run `python scripts/history-probe.py` separately to verify native ACP replay and compaction. Both scripts consume model usage.

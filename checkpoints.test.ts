@@ -1,0 +1,168 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import test from "node:test";
+import { checkpointState } from "./checkpoints.ts";
+import { checkpointTransport } from "./checkpoint-transport.ts";
+
+const source = randomUUID();
+const checkpoint = randomUUID();
+const branch = randomUUID();
+const threadId = "source";
+const fork = (point: string | undefined = checkpoint, target = "stage") => ({
+  id: 12, method: "thread/fork", params: {
+    sourceProviderThreadId: source, sourceProviderCheckpointId: point, threadId: target,
+  },
+});
+
+function fixture(version = "0.29.9") {
+  const state = checkpointState();
+  const agent: any[] = [];
+  const bridge: any[] = [];
+  const proxy = checkpointTransport(message => {
+    if (message.method === "bb/qwen/checkpoint") {
+      const outcome = state.handleClientRequest(message.method, message.params);
+      proxy.fromBridge({ id: message.id, ...outcome });
+    } else bridge.push(message);
+  }, message => agent.push(message));
+  proxy.fromBridge({ id: 1, method: "initialize" });
+  proxy.fromAgent({ id: 1, result: { agentInfo: { name: "qwen-code", version },
+    agentCapabilities: { sessionCapabilities: { resume: {} } } } });
+  const capabilities = bridge[0].result.agentCapabilities.sessionCapabilities;
+  state.before({ id: 1, method: "thread/resume", params: { threadId, providerThreadId: source } });
+  proxy.fromBridge({ id: 2, method: "session/resume", params: { sessionId: source } });
+  proxy.fromAgent({ id: 2, result: {} });
+  state.after({ id: 1, result: { providerThreadId: source } });
+  function prompt() {
+    assert.equal(state.before({ id: 2, method: "turn/start", params: { threadId } }), undefined);
+    state.after({ id: 2, result: {} });
+    proxy.fromBridge({ id: 3, method: "session/prompt", params: { sessionId: source } });
+  }
+  function boundary(status = "completed") {
+    const delta: Record<string, string> = { kind: "turn.boundary", status };
+    state.after({ params: { threadId, deltas: [delta] } });
+    return delta.providerCheckpointId;
+  }
+  function handoff() {
+    proxy.fromBridge({ id: 4, method: "session/fork", params: { sessionId: source } });
+  }
+  return { state, proxy, capabilities, agent, bridge, prompt, boundary, handoff };
+}
+
+test("only the matching successful prompt's checkpoint reaches its completed boundary once", () => {
+  const { proxy, prompt, boundary } = fixture();
+  for (const [reason, status, id, expected] of [
+    ["end_turn", "completed", checkpoint, checkpoint],
+    ["end_turn", "completed", undefined, undefined],
+    ["cancelled", "completed", checkpoint, undefined],
+    ["end_turn", "failed", checkpoint, undefined],
+    ["end_turn", "completed", "bad", undefined],
+  ]) {
+    prompt();
+    const result = { stopReason: reason, _meta: { "qwen.branchPoint": {
+      assistantRecordUuid: randomUUID(), checkpointUuid: id,
+    } } };
+    proxy.fromAgent({ id: 3, result });
+    assert.equal(boundary(status), expected);
+    assert.equal(boundary(), undefined);
+  }
+});
+
+test("resume permits one idle handoff, never a busy fork or same-thread overwrite", () => {
+  const { state, proxy, capabilities, agent, bridge, prompt, boundary, handoff } = fixture();
+  assert.deepEqual(capabilities.fork, {});
+  assert.deepEqual(capabilities.close, {});
+  prompt();
+  assert.match(state.before(fork())!, /idle/);
+  handoff();
+  assert.match(bridge.at(-1).error.message, /idle/);
+  proxy.fromAgent({ id: 3, result: { stopReason: "end_turn" } });
+  boundary();
+  assert.match(state.before(fork(checkpoint, threadId))!, /new target/);
+  assert.match(state.before(fork(""))!, /UUID/);
+  const request = fork();
+  assert.equal(state.before(request), undefined);
+  assert.equal("sourceProviderCheckpointId" in request.params, false);
+  assert.match(state.before(fork(checkpoint, "second"))!, /idle/);
+  assert.match(state.before({ id: 9, method: "turn/start", params: { threadId } })!, /progress/);
+  handoff();
+  assert.deepEqual(agent.at(-1), { id: 4, jsonrpc: "2.0", method: "qwen/control/session/branch",
+    params: { sessionId: source, atRecordId: checkpoint } });
+  proxy.fromAgent({ id: 4, result: { newSessionId: branch } });
+  assert.deepEqual(bridge.at(-1).result, { sessionId: branch });
+  proxy.fromBridge({ id: 5, method: "session/close", params: { sessionId: branch } });
+  assert.deepEqual(bridge.at(-1).result, {});
+  handoff();
+  assert.match(bridge.at(-1).error.message, /No pending/);
+  state.after({ id: 12, error: { message: "target restore failed" } });
+  assert.equal(state.before(fork()), undefined);
+});
+
+test("native errors and invalid branch IDs never become successful forks", () => {
+  for (const reply of [{ error: { code: -32009, message: "branch_point_invalid" } },
+    { error: { code: -32601, message: "not supported" } },
+    { result: { newSessionId: source } }, { result: { newSessionId: "" } }]) {
+    const { state, proxy, bridge, handoff } = fixture();
+    state.before(fork());
+    handoff();
+    proxy.fromAgent({ id: 4, ...reply });
+    assert.ok(bridge.at(-1).error);
+    if (reply.error) assert.deepEqual(bridge.at(-1).error, reply.error);
+  }
+});
+
+test("unsupported versions and released sources cannot be forked", () => {
+  for (const version of ["0.29.8", "0.30.0", "unknown"]) {
+    const { capabilities, state, handoff, bridge } = fixture(version);
+    assert.equal(capabilities.fork, undefined);
+    assert.match(state.before(fork())!, /idle/);
+    handoff();
+    assert.ok(bridge.at(-1).error);
+  }
+  const { state } = fixture();
+  state.before({ id: 13, method: "thread/stop", params: { threadId, intent: "release" } });
+  assert.match(state.before(fork())!, /idle/);
+});
+
+test("a failed restore cannot fall through to session/new and discard releases the staging connection", () => {
+  const { state, proxy, agent, bridge } = fixture();
+  proxy.fromBridge({ id: 10, method: "session/resume", params: { sessionId: branch } });
+  proxy.fromAgent({ id: 10, error: { code: -1, message: "not found" } });
+  proxy.fromBridge({ id: 11, method: "session/new", params: {} });
+  assert.match(bridge.at(-1).error.message, /fresh session/);
+  assert.equal(agent.at(-1).method, "session/resume");
+  const discard = { id: 20, method: "thread/discard", params: { threadId, providerThreadId: source } };
+  state.before(discard);
+  assert.equal(discard.method, "thread/stop");
+  assert.deepEqual(discard.params, { threadId, providerThreadId: source, intent: "release", activeTurnId: null });
+  assert.match(state.before(fork())!, /idle/);
+});
+
+test("an explicit tip fork omits atRecordId and a stale private request cannot start another fork", () => {
+  const { state, handoff, agent, bridge, proxy } = fixture();
+  const request = fork();
+  Reflect.deleteProperty(request.params, "sourceProviderCheckpointId");
+  state.before(request);
+  handoff();
+  assert.deepEqual(agent.at(-1).params, { sessionId: source });
+  proxy.fromAgent({ id: 4, result: { newSessionId: branch } });
+  state.after({ id: request.id, result: { providerThreadId: branch } });
+  handoff();
+  assert.ok(bridge.at(-1).error);
+});
+
+test("provider registration gates editing on the first installed npm CLI", async t => {
+  const { supportsLocalCheckpoints } = await import("./server.ts");
+  const { mkdtemp, mkdir, rm, writeFile } = await import("node:fs/promises");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = await mkdtemp(join(tmpdir(), "qwen-checkpoint-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  assert.equal(await supportsLocalCheckpoints(dir), false);
+  await writeFile(join(dir, process.platform === "win32" ? "qwen.cmd" : "qwen"), "");
+  const root = join(dir, "node_modules", "@qwen-code", "qwen-code");
+  await mkdir(root, { recursive: true });
+  for (const version of ["0.29.8", "0.29.9", "0.30.0"]) {
+    await writeFile(join(root, "package.json"), JSON.stringify({ name: "@qwen-code/qwen-code", version }));
+    assert.equal(await supportsLocalCheckpoints(dir), version === "0.29.9");
+  }
+});
