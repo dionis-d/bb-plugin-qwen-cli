@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-qwen-cli",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "type": "module",
   "license": "MIT",
   "description": "Use the installed Qwen Code CLI as an ACP agent in BB.",
@@ -25,6 +25,7 @@
     "model-discovery.ts",
     "compaction.ts",
     "scripts/prepare-compaction.mjs",
+    "generated/bridge.js",
     "SDK-LICENSE"
   ],
   "engines": {
