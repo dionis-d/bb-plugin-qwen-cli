@@ -93,15 +93,19 @@ def probe(cwd, state):
         before, after = token_counts()
         assert before == after, "Expected no reduction on empty history"
         prompt("The first receipt is " + PREFIX + ". Reply OK. Use no tools.")
+        journal, = (state / "projects").glob(f"*/chats/{sid}.jsonl")
+        def journal_records():
+            return [json.loads(line) for line in journal.read_text("utf8").splitlines()]
+
+        first_turn = journal_records()
+        checkpoint = first_turn[-1]["uuid"]
+        assert checkpoint and first_turn[-1]["type"] == "assistant", "Unexpected completed turn record"
         prompt("The second receipt is " + SUFFIX + ". Reply OK. Use no tools.")
         print("underscore transcript", rpc("_qwen/status/session/transcript", expected_error=-32601,
                                           sessionId=sid, limit=8))
-        projects = state / "projects"
-        journal, = projects.glob(f"*/chats/{sid}.jsonl")
-        records = [json.loads(line) for line in journal.read_text("utf8").splitlines()]
+        records = journal_records()
         selected, = [r for r in records if r["type"] == "user" and SUFFIX in json.dumps(r.get("message"))]
-        checkpoint = selected["parentUuid"]
-        assert any(r["uuid"] == checkpoint for r in records)
+        assert checkpoint == selected["parentUuid"], "Completed turn differs from replay boundary"
         print("session capabilities", init.get("agentCapabilities", {}).get("sessionCapabilities"))
         print("standard fork", rpc("session/fork", expected_error=-32601,
                                    sessionId=sid, cwd=cwd, mcpServers=[], atRecordId=checkpoint))
