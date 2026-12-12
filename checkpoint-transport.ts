@@ -11,6 +11,7 @@ export function checkpointTransport(
   let active: string | undefined;
   let detached: string | undefined;
   let branching = false;
+  let detachedStep: { id: string; next: (reply: any) => void } | undefined;
   let restoreFailed = false;
 
   // Object methods avoid capturing the bundler's function-name helper
@@ -28,6 +29,40 @@ export function checkpointTransport(
       toBridge({ jsonrpc: "2.0", id, method: "bb/qwen/checkpoint", params });
     },
 
+    // A tip fork can arrive on a new connection. Restore the source only
+    // for branching, then bind the target to the new session before replying.
+    forkDetached(id: string | number, params: any) {
+      const { sessionId, cwd } = params;
+      const flow = {
+        request(method: string, payload: object, next: (result: any) => void) {
+          const internalId = "bb-rewind-" + crypto.randomUUID();
+          detachedStep = { id: internalId, next: reply => {
+            if (reply.error || !("result" in reply)) {
+              branching = false;
+              if (reply.error) return toBridge({ jsonrpc: "2.0", id, error: reply.error });
+              return rpc.fail(id, "Missing Qwen restore result.");
+            }
+            next(reply.result);
+          } };
+          toAgent({ jsonrpc: "2.0", id: internalId, method, params: payload });
+        },
+      };
+      flow.request("session/resume", { sessionId, cwd, mcpServers: [] }, () => {
+        flow.request("qwen/control/session/branch", { sessionId }, result => {
+          const branch = result?.newSessionId;
+          if (!rpc.uuid(branch) || branch === sessionId) {
+            branching = false;
+            return rpc.fail(id, "Invalid Qwen branch ID.");
+          }
+          flow.request("session/resume", { ...params, sessionId: branch }, config => {
+            active = branch;
+            branching = false;
+            rpc.consult({ kind: "ready", sessionId: branch }, () =>
+              toBridge({ jsonrpc: "2.0", id, result: { ...config, sessionId: branch } }));
+          });
+        });
+      });
+    },
     fromBridge(message: any) {
       const { id, method, params } = message;
       const callback = !method && callbacks.get(id);
@@ -41,12 +76,15 @@ export function checkpointTransport(
         return rpc.fail(id, "Qwen restore failed. Refusing to replace history with a fresh session.");
       }
       if (method === "session/fork") {
-        if (!supported || !active || active !== sessionId || branching || requests.size) {
+        if (!supported || !rpc.uuid(sessionId) || (active && active !== sessionId) || branching || requests.size) {
           return rpc.fail(id, "Qwen fork requires a live idle source with checkpoint support.");
         }
         branching = true;
         rpc.consult({ kind: "fork", sessionId }, result => {
-          if (!result || !(result.atRecordId === null || rpc.uuid(result.atRecordId))) {
+          if (!active && result?.detached === true && result.atRecordId === null) {
+            return rpc.forkDetached(id, params);
+          }
+          if (!active || !result || result.detached || !(result.atRecordId === null || rpc.uuid(result.atRecordId))) {
             branching = false;
             return rpc.fail(id, "No pending Qwen fork for this session.");
           }
@@ -73,6 +111,12 @@ export function checkpointTransport(
       const { id, result, method } = message;
       // Only the launcher may originate the private dialect request.
       if (method === "bb/qwen/checkpoint") return;
+      if (detachedStep && !method && detachedStep.id === id) {
+        const step = detachedStep;
+        detachedStep = undefined;
+        return step.next(message);
+      }
+      if (detachedStep && method === "session/update") return;
       const pending = !method && requests.get(id);
       if (!pending) return toBridge(message);
       requests.delete(id);

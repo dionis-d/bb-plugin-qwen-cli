@@ -166,3 +166,60 @@ test("provider registration gates editing on the first installed npm CLI", async
     assert.equal(await supportsLocalCheckpoints(dir), version === "0.29.9");
   }
 });
+
+function detachedFixture() {
+  const state = checkpointState();
+  const agent: any[] = [];
+  const bridge: any[] = [];
+  const proxy = checkpointTransport(message => {
+    if (message.method === "bb/qwen/checkpoint") {
+      proxy.fromBridge({ id: message.id, ...state.handleClientRequest(message.method, message.params) });
+    } else bridge.push(message);
+  }, message => agent.push(message));
+  proxy.fromBridge({ id: 1, method: "initialize" });
+  proxy.fromAgent({ id: 1, result: { agentInfo: { name: "qwen-code", version: "0.29.9" },
+    agentCapabilities: { sessionCapabilities: { resume: {} } } } });
+  assert.match(state.before(fork())!, /live idle/);
+  const request = fork();
+  Reflect.deleteProperty(request.params, "sourceProviderCheckpointId");
+  assert.equal(state.before(request), undefined);
+  proxy.fromBridge({ id: 2, method: "session/fork", params: {
+    sessionId: source, cwd: "/test", mcpServers: [{ name: "target" }],
+  } });
+  function respond(value: object) {
+    proxy.fromAgent({ id: agent.at(-1).id, ...value });
+  }
+  return { state, agent, bridge, respond };
+}
+
+test("BB replacement in a fresh bridge restores the stage, forks its tip and restores the distinct result", () => {
+  const { agent, bridge, respond, state } = detachedFixture();
+  assert.equal(agent.at(-1).method, "session/resume");
+  assert.deepEqual(agent.at(-1).params, { sessionId: source, cwd: "/test", mcpServers: [] });
+  respond({ result: {} });
+  assert.equal(agent.at(-1).method, "qwen/control/session/branch");
+  assert.deepEqual(agent.at(-1).params, { sessionId: source });
+  respond({ result: { newSessionId: branch } });
+  assert.equal(agent.at(-1).method, "session/resume");
+  assert.deepEqual(agent.at(-1).params, { sessionId: branch, cwd: "/test", mcpServers: [{ name: "target" }] });
+  assert.equal(bridge.length, 1);
+  respond({ result: { configOptions: [] } });
+  assert.deepEqual(bridge.at(-1), { jsonrpc: "2.0", id: 2, result: { configOptions: [], sessionId: branch } });
+  state.after({ id: 12, result: { providerThreadId: branch } });
+  const next = fork(checkpoint, "next");
+  next.params.sourceProviderThreadId = branch;
+  assert.equal(state.before(next), undefined);
+});
+
+test("failure at any detached fork step cannot fall back to the source or a new session", () => {
+  for (const step of [0, 1, 2, 3]) {
+    const { agent, bridge, respond } = detachedFixture();
+    if (step > 0) respond({ result: {} });
+    if (step === 2) respond({ result: { newSessionId: branch } });
+    if (step === 3) respond({ result: { newSessionId: source } });
+    else respond({ error: { code: -1, message: "rejected" } });
+    assert.ok(bridge.at(-1).error);
+    assert.equal(bridge.at(-1).id, 2);
+    assert.ok(!agent.some(message => message.method === "session/new"));
+  }
+});

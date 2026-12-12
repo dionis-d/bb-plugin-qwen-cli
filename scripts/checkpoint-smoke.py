@@ -131,16 +131,20 @@ def exercise(proc, cwd, state):
     print("branch", branch, flush=True)
     rpc("thread/discard", threadId=stage, providerThreadId=branch)
     stop(thread, source)
-    resume(branch)
-    third = prompt(branch, "Replacement receipt " + revised)
+    # BB starts the replacement via a second fork at the staged tip. Release
+    # the staging connection first to simulate dispatch in a fresh bridge.
+    target = rpc("thread/fork", threadId=thread, sourceProviderThreadId=branch, **setup)["providerThreadId"]
+    assert target not in (branch, source)
+    print("edited target", target, flush=True)
+    third = prompt(target, "Replacement receipt " + revised)
     assert third not in (first, second)
     def users(sid):
         return json.dumps([r["message"] for r in journal(sid) if r["type"] == "user"])
-    old, new = users(source), users(branch)
+    old, new = users(source), users(target)
     assert prefix in old and suffix in old and revised not in old
     assert prefix in new and suffix not in new and revised in new
     print("Verified both boundaries, release/resume, rejection, edited branch and intact source", flush=True)
-    stop(thread, branch)
+    stop(thread, target)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 type Session = { id: string; busy: boolean; checkpoint?: string };
-type Fork = { checkpoint: string | null; taken: boolean };
+type Fork = { checkpoint: string | null; taken: boolean; detached: boolean };
 type Rpc = Record<string, any>;
 
 export function checkpointState() {
@@ -21,9 +21,9 @@ export function checkpointState() {
     if (kind === "fork") {
       const fork = forks.get(sessionId);
       const session = source(sessionId);
-      if (fork && !fork.taken && session && !session.busy) {
+      if (fork && !fork.taken && !session?.busy && (session || fork.detached)) {
         fork.taken = true;
-        return { result: { atRecordId: fork.checkpoint } };
+        return { result: { atRecordId: fork.checkpoint, detached: fork.detached } };
       }
     }
     return { result: {} };
@@ -62,11 +62,16 @@ export function checkpointState() {
       if (fork) {
         if (session) return "Qwen fork requires a new target thread.";
         const current = source(sid);
-        if (!current || current.busy || forks.has(sid)) return "Qwen fork requires a live idle source. Resume it first.";
+        // BB can launch the second, tip-only fork in a different bridge
+        // process after preparing a rewind. Never downgrade a checkpoint.
+        const detached = !current && point === undefined;
+        if ((!current && !detached) || current?.busy || forks.has(sid)) {
+          return "Qwen fork requires a live idle source. Resume it first.";
+        }
         if (point !== undefined && (typeof point !== "string" || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(point))) {
           return "Invalid Qwen checkpoint UUID.";
         }
-        forks.set(sid, { checkpoint: point ?? null, taken: false });
+        forks.set(sid, { checkpoint: point ?? null, taken: false, detached });
         // The SDK handles session handoff but rejects native checkpoint fields.
         // The source launcher obtains this exact value once via the dialect.
         delete params.sourceProviderCheckpointId;
