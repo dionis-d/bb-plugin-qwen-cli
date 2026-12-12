@@ -122,6 +122,8 @@ def probe(cwd, state):
         assert checkpoint, "Completed turn has no record ID"
         prompt("The second receipt is " + SUFFIX + ". Reply OK. Use no tools.")
         _, records = completed_turn(SUFFIX)
+        print("underscore transcript", rpc("_qwen/status/session/transcript", expected_error=-32601,
+                                          sessionId=sid, limit=8))
         selected, = [r for r in records if r["type"] == "user" and SUFFIX in json.dumps(r.get("message"))]
         assert checkpoint == selected["parentUuid"], "Completed turn differs from replay boundary"
         print("session capabilities", init.get("agentCapabilities", {}).get("sessionCapabilities"))
