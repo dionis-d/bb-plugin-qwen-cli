@@ -29,7 +29,8 @@ replaceOnce('const promptResult = session.connection.request({\n    method: "ses
       sessionId: session.providerThreadId,
       prompt: [{ type: "text", text: "/compress" }]`);
 replaceOnce("session.capabilities = capabilities;", "session.capabilities = capabilities;\n    session.qwenHome = childEnv.QWEN_HOME;");
-replaceOnce('session.compactionUpdateOutcome ?? compactionOutcomeForEndTurn(\n        session.dialect,\n        session.compactionAgentMessage\n      )', 'verify(session.compactionAgentMessage)');
+replaceOnce('session.turnSettled = promptResult.then((result) => {', 'session.turnSettled = promptResult.then(async (result) => {');
+replaceOnce('session.compactionUpdateOutcome ?? compactionOutcomeForEndTurn(\n        session.dialect,\n        session.compactionAgentMessage\n      )', 'await verify(session.compactionAgentMessage)');
 const dir = new URL("../generated/", import.meta.url);
 mkdirSync(dir, { recursive: true });
 writeFileSync(new URL("bridge.js", dir), bridge);
