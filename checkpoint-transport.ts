@@ -36,7 +36,7 @@ export function checkpointTransport(
       const flow = {
         request(method: string, payload: object, next: (result: any) => void) {
           const internalId = "bb-rewind-" + crypto.randomUUID();
-          detachedStep = { id: internalId, next: reply => {
+          detachedStep = { id: internalId, next(reply: any) {
             if (reply.error || !("result" in reply)) {
               branching = false;
               if (reply.error) return toBridge({ jsonrpc: "2.0", id, error: reply.error });
