@@ -93,17 +93,35 @@ def probe(cwd, state):
         before, after = token_counts()
         assert before == after, "Expected no reduction on empty history"
         prompt("The first receipt is " + PREFIX + ". Reply OK. Use no tools.")
-        journal, = (state / "projects").glob(f"*/chats/{sid}.jsonl")
-        def journal_records():
-            return [json.loads(line) for line in journal.read_text("utf8").splitlines()]
+        def completed_turn(marker):
+            deadline = time.monotonic() + 5
+            pattern = f"*/chats/{sid}.jsonl"
+            while True:
+                paths = list((state / "projects").glob(pattern))
+                if len(paths) > 1:
+                    raise AssertionError(f"Ambiguous session journal: {paths}")
+                reason = "journal has not appeared"
+                if paths:
+                    journal = paths[0]
+                    try:
+                        records = [json.loads(line) for line in journal.read_bytes().splitlines()]
+                    except (json.JSONDecodeError, UnicodeDecodeError) as error:
+                        reason = f"incomplete or malformed journal: {error}"
+                    else:
+                        users = [row for row in records if row["type"] == "user"]
+                        if (users and marker in json.dumps(users[-1].get("message"))
+                                and records[-1]["type"] == "assistant"):
+                            return journal, records
+                        reason = "waiting for the selected turn's assistant record"
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(f"Session {sid}: {reason}")
+                time.sleep(0.05)
 
-        first_turn = journal_records()
+        journal, first_turn = completed_turn(PREFIX)
         checkpoint = first_turn[-1]["uuid"]
-        assert checkpoint and first_turn[-1]["type"] == "assistant", "Unexpected completed turn record"
+        assert checkpoint, "Completed turn has no record ID"
         prompt("The second receipt is " + SUFFIX + ". Reply OK. Use no tools.")
-        print("underscore transcript", rpc("_qwen/status/session/transcript", expected_error=-32601,
-                                          sessionId=sid, limit=8))
-        records = journal_records()
+        _, records = completed_turn(SUFFIX)
         selected, = [r for r in records if r["type"] == "user" and SUFFIX in json.dumps(r.get("message"))]
         assert checkpoint == selected["parentUuid"], "Completed turn differs from replay boundary"
         print("session capabilities", init.get("agentCapabilities", {}).get("sessionCapabilities"))
