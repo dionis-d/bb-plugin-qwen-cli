@@ -77,13 +77,15 @@ def probe(cwd, state):
                          _meta={"qwen.session.modelPersistDefault": False})
             assert result is not None, "Start with Flash selected"
         print("session", sid, "model", MODEL, flush=True)
-        def prompt(value):
+        def prompt(value, *, capture=False):
             updates.clear()
             result = rpc("session/prompt", sessionId=sid, prompt=[dict(type="text", text=value)])
             assert result and result["stopReason"] == "end_turn", result
             reply = "".join(u["content"].get("text", "") for u in updates
                             if u.get("sessionUpdate") == "agent_message_chunk")
             print(reply, flush=True)
+            if capture:
+                return result["_meta"]["qwen.branchPoint"]
             return reply
         def token_counts():
             reply = prompt("/compress")
@@ -92,16 +94,45 @@ def probe(cwd, state):
             return tuple(map(int, match.groups()))
         before, after = token_counts()
         assert before == after, "Expected no reduction on empty history"
-        prompt("The first receipt is " + PREFIX + ". Reply OK. Use no tools.")
-        prompt("The second receipt is " + SUFFIX + ". Reply OK. Use no tools.")
+        first = prompt("The first receipt is " + PREFIX + ". Reply OK. Use no tools.", capture=True)
+        def completed_turn(marker, point):
+            deadline = time.monotonic() + 5
+            pattern = f"*/chats/{sid}.jsonl"
+            while True:
+                paths = list((state / "projects").glob(pattern))
+                if len(paths) > 1:
+                    raise AssertionError(f"Ambiguous session journal: {paths}")
+                reason = "journal has not appeared"
+                if paths:
+                    journal = paths[0]
+                    try:
+                        records = [json.loads(line) for line in journal.read_bytes().splitlines()]
+                    except (json.JSONDecodeError, UnicodeDecodeError) as error:
+                        reason = f"incomplete or malformed journal: {error}"
+                    else:
+                        users = [row for row in records if row["type"] == "user"]
+                        if (users and marker in json.dumps(users[-1].get("message"))
+                                and any(row.get("subtype") == "branch_checkpoint"
+                                        and row["uuid"] == point["checkpointUuid"]
+                                        and row["parentUuid"] == point["assistantRecordUuid"]
+                                        for row in records)):
+                            return journal, records
+                        reason = "waiting for the selected turn's branch checkpoint"
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(f"Session {sid}: {reason}")
+                time.sleep(0.05)
+
+        journal, _ = completed_turn(PREFIX, first)
+        checkpoint = first["checkpointUuid"]
+        assert checkpoint, "Completed turn has no record ID"
+        second = prompt("The second receipt is " + SUFFIX + ". Reply OK. Use no tools.", capture=True)
+        _, records = completed_turn(SUFFIX, second)
+        assert second["checkpointUuid"] != checkpoint
         print("underscore transcript", rpc("_qwen/status/session/transcript", expected_error=-32601,
                                           sessionId=sid, limit=8))
-        projects = state / "projects"
-        journal, = projects.glob(f"*/chats/{sid}.jsonl")
-        records = [json.loads(line) for line in journal.read_text("utf8").splitlines()]
         selected, = [r for r in records if r["type"] == "user" and SUFFIX in json.dumps(r.get("message"))]
-        checkpoint = selected["parentUuid"]
-        assert any(r["uuid"] == checkpoint for r in records)
+        assert checkpoint == selected["parentUuid"], "Completed turn differs from replay boundary"
+        print("boundary and next parent", checkpoint, "second", second["checkpointUuid"], flush=True)
         print("session capabilities", init.get("agentCapabilities", {}).get("sessionCapabilities"))
         print("standard fork", rpc("session/fork", expected_error=-32601,
                                    sessionId=sid, cwd=cwd, mcpServers=[], atRecordId=checkpoint))
@@ -117,7 +148,7 @@ def probe(cwd, state):
         assert PREFIX in branch_history and SUFFIX not in branch_history, "Unexpected branch history"
         source_history = replay(sid)
         assert PREFIX in source_history and SUFFIX in source_history, "Source suffix missing"
-        print("branch prefix, excluded suffix, and original replay verified", flush=True)
+        print("branch", branched["newSessionId"], "prefix, excluded suffix, and original replay verified", flush=True)
         absent = str(uuid.uuid4())
         rejection = rpc(branch_method, expected_error=-32009, sessionId=sid, atRecordId=absent)
         detail = rejection.get("data") or {}

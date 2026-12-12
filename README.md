@@ -42,6 +42,12 @@ A community provider that connects [BB](https://getbb.app) to the [Qwen Code CLI
 - **Native skills** — workspace `.qwen/skills` and personal `~/.qwen/skills` discovered in BB
 - **Togglable settings** — enable/disable the provider, toggle features without editing files
 
+## Edit a message
+
+With the npm installation of Qwen Code **0.29.9**, wait for the conversation to become idle, then choose **Edit message** in BB. BB keeps the history through the preceding completed turn, creates a separate Qwen session and runs the replacement there. The original Qwen session keeps the old messages. Editing conversation history does not undo file changes.
+
+The source must be live in the same provider process. Resume a released session before editing. Earlier turns without a recorded checkpoint, including turns completed before this plugin update, cannot be used as edit boundaries. Other CLI versions and unrecognized installations keep checkpoint editing disabled.
+
 ## Quick start
 
 ### 1. Install Qwen Code CLI

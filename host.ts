@@ -1,6 +1,8 @@
+import { checkpoints } from "./checkpoints.ts";
 import { experimental_acpProviderBridge, experimental_registerAcpDialect } from "./generated/bridge.js";
 import {
   threadStartParamsSchema,
+  threadForkParamsSchema,
   threadResumeParamsSchema,
   turnStartParamsSchema,
 } from "@get-bb/plugin-sdk/provider-bridge";
@@ -9,7 +11,7 @@ import { Transform } from "node:stream";
 import { QWEN_ACP_DIALECT_ID, qwenAcpDialect } from "./dialect.ts";
 import { mapPromptMode } from "./prompt-mode.ts";
 import { readQwenProviderUsage } from "./usage.ts";
-import { prepareQuestionLaunch } from "./model-discovery.ts";
+import { prepareQuestionLaunch, prepareQwenLaunch } from "./model-discovery.ts";
 import { orderedDispatcher } from "./request-order.ts";
 import { enforceLaunchPolicy, filterWorkflowOptions } from "./workflow-policy.ts";
 
@@ -29,6 +31,7 @@ function rememberSettings(request: any) {
   }
   const schema =
     method === "thread/start" ? threadStartParamsSchema
+    : method === "thread/fork" ? threadForkParamsSchema
     : method === "thread/resume" ? threadResumeParamsSchema
     : method === "turn/start" ? turnStartParamsSchema
     : null;
@@ -121,6 +124,7 @@ let filterInstalled = false;
 function cleanModelNames(line: string): string {
   try {
     const msg = JSON.parse(line);
+    checkpoints.after(msg);
     filterWorkflowOptions(msg);
     // Clean provider/models response
     if (msg.result?.models && Array.isArray(msg.result.models)) {
@@ -219,14 +223,27 @@ export const experimental_providerBridge = {
 
       parsed = applyDialect(parsed);
       enforceLaunchPolicy(parsed);
+      const error = checkpoints.before(parsed);
+      if (error) {
+        process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: parsed.id,
+          error: { code: -32003, message: error } }) + "\n");
+        return;
+      }
       rememberSettings(parsed);
       line = mapPromptMode(JSON.stringify(parsed), parsed);
     }
 
-    const prepare = parsed && ["provider/models", "model/list", "thread/start", "thread/resume", "turn/start"].includes(parsed.method);
+    const prepare = parsed && ["provider/models", "model/list", "thread/start", "thread/resume", "thread/fork", "turn/start"].includes(parsed.method);
     dispatch(parsed?.params?.threadId, () => {
       if (prepare) {
-        return prepareQuestionLaunch(JSON.parse(line)).then(request => {
+        const input = JSON.parse(line);
+        const prepareLaunch = input.method === "thread/fork" ? prepareQwenLaunch : prepareQuestionLaunch;
+        return prepareLaunch(input).then(request => {
+          if (input.method === "thread/fork" && request === input) {
+            process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: input.id,
+              error: { code: -32003, message: "Qwen checkpoint launcher unavailable." } }) + "\n");
+            return;
+          }
           experimental_acpProviderBridge.handleLine(JSON.stringify(request));
         });
       }

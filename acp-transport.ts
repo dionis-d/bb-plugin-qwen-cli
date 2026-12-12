@@ -1,3 +1,5 @@
+import { checkpointTransport } from "./checkpoint-transport.ts";
+
 // Keep this function self-contained. Its source also runs in the generated ACP launcher.
 export function transformQwenLine(line: string): string | null {
   if (!line.includes("executionLifecycle") && !line.includes("session/request_permission")) return line;
@@ -23,13 +25,31 @@ export function transformQwenLine(line: string): string | null {
 
 export const forwardQwenOutput = `
 const transformQwenLine = ${transformQwenLine.toString()};
-createInterface({input:child.stdout}).on('line', line => {
-  const output = transformQwenLine(line);
-  if (output !== null && !process.stdout.write(output+'\\n')) {
+function output(line) {
+  if (!process.stdout.write(line+'\\n')) {
     child.stdout.pause();
     process.stdout.once('drain', () => child.stdout.resume());
   }
+}
+const transport = (${checkpointTransport.toString()})(
+  msg => output(JSON.stringify(msg)),
+  msg => child.stdin.write(JSON.stringify(msg)+'\\n')
+);
+createInterface({input:child.stdout}).on('line', line => {
+  const filtered = transformQwenLine(line);
+  if (filtered === null) return;
+  let msg;
+  try { msg = JSON.parse(filtered); } catch { return output(filtered); }
+  transport.fromAgent(msg);
 });
+createInterface({input:process.stdin}).on('line', line => {
+  let msg;
+  try { msg = JSON.parse(line); } catch { return child.stdin.write(line+'\\n'); }
+  if (msg.method === 'session/set_model') {
+    msg.params = {...msg.params, _meta:{...msg.params?._meta,'qwen.session.modelPersistDefault':false}};
+  }
+  transport.fromBridge(msg);
+}).on('close',()=>child.stdin.end());
 `;
 
 // Stop reading requests once Qwen exits. Let Node flush any writes queued on stdout.

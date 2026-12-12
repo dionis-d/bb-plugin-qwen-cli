@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-qwen-cli",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "type": "module",
   "license": "MIT",
   "description": "Use the installed Qwen Code CLI as an ACP agent in BB.",
@@ -26,7 +26,9 @@
     "compaction.ts",
     "scripts/prepare-compaction.mjs",
     "generated/bridge.js",
-    "SDK-LICENSE"
+    "SDK-LICENSE",
+    "checkpoint-transport.ts",
+    "checkpoints.ts"
   ],
   "engines": {
     "bb": ">=0.48",
@@ -48,7 +50,7 @@
   "scripts": {
     "build": "bb plugin build",
     "check": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test model-discovery.test.ts dialect.test.ts workflow-policy.test.ts empty-message.test.ts native-question.test.ts compaction.test.ts",
+    "test": "node --experimental-strip-types --test model-discovery.test.ts dialect.test.ts workflow-policy.test.ts empty-message.test.ts native-question.test.ts compaction.test.ts checkpoints.test.ts",
     "prepare": "node scripts/prepare-compaction.mjs",
     "prebuild": "node scripts/prepare-compaction.mjs",
     "precheck": "node scripts/prepare-compaction.mjs"

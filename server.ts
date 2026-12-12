@@ -1,3 +1,5 @@
+import { readFile, realpath } from "node:fs/promises";
+import { delimiter, dirname, isAbsolute, join } from "node:path";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { QWEN_ACP_DIALECT_ID } from "./dialect.ts";
 import { QWEN_WORKFLOW_ENV } from "./workflow-policy.ts";
@@ -8,6 +10,26 @@ const launchSpec = {
   args: ["--acp", "--channel", "ACP"],
   env: QWEN_WORKFLOW_ENV,
 };
+
+// Resolve the npm shim without running a CLI during BB server startup. A
+// remote or nonstandard installation still has to pass ACP negotiation.
+export async function supportsLocalCheckpoints(path = process.env.PATH ?? "") {
+  for (const dir of path.split(delimiter)) {
+    if (!isAbsolute(dir)) continue;
+    const executable = await realpath(join(dir, process.platform === "win32" ? "qwen.cmd" : "qwen"))
+      .catch(() => undefined);
+    if (!executable) continue;
+    const root = dirname(executable);
+    for (const manifest of [join(root, "package.json"), join(root, "node_modules", "@qwen-code", "qwen-code", "package.json")]) {
+      try {
+        const pkg = JSON.parse(await readFile(manifest, "utf8"));
+        if (pkg.name === "@qwen-code/qwen-code") return pkg.version === "0.29.9";
+      } catch { /* Not an npm Qwen installation at this path. */ }
+    }
+    return false;
+  }
+  return false;
+}
 
 export default async function qwenPlugin(bb: BbPluginApi) {
   const settings = bb.settings.define({
@@ -48,6 +70,7 @@ export default async function qwenPlugin(bb: BbPluginApi) {
     },
   });
 
+  const verified = await supportsLocalCheckpoints();
   const register = () =>
     bb.providers.register({
       id: "qwen-cli",
@@ -91,7 +114,7 @@ export default async function qwenPlugin(bb: BbPluginApi) {
       capabilities: {
         supportsServiceTier: false,
         supportsNativeUserQuestion: true,
-        fork: "none",
+        fork: verified ? "checkpoint" : "none",
         supportsManualCompaction: true,
         supportsThreadArchive: false,
         supportsThreadRename: false,
